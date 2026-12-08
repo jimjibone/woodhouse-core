@@ -23,6 +23,7 @@ import (
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/clients"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/config"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/core"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/history"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/auth"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/limits"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/yamlfile"
@@ -294,6 +295,40 @@ func main() {
 			}
 			systemService := system.New(agentClient)
 
+			// History is not essential, so a database that cannot be opened
+			// costs the history, not the core. The service is registered
+			// either way, see history.DisabledService.
+			var historyServer clientsapi.HistoryServiceServer = history.DisabledService{}
+			if historyConfig := config.LoadedConfig.History; !historyConfig.Enabled {
+				log.Infof("history is disabled")
+			} else {
+				retention := history.Retention{
+					Raw:      historyConfig.Retention.Raw,
+					Rollup1m: historyConfig.Retention.Rollup1m,
+					Rollup1h: historyConfig.Retention.Rollup1h,
+					States:   historyConfig.Retention.States,
+					Events:   historyConfig.Retention.Events,
+					Actions:  historyConfig.Retention.Actions,
+				}
+				dbPath := filepath.Join(paths.AbsPathify(args.Path("config-dir")), history.FileName)
+				historyStore, err := history.Open(dbPath)
+				if err != nil {
+					log.Errorf("history is unavailable, failed to open %s: %s", dbPath, err)
+				} else {
+					defer historyStore.Close()
+					recorder, err := history.NewRecorder(historyStore, deviceManager, history.RecorderOptions{
+						Retention:  retention,
+						OriginName: history.NewOriginNamer(userManager, clientManager, groupManager),
+					})
+					if err != nil {
+						log.Errorf("history is unavailable, failed to start the recorder: %s", err)
+					} else {
+						defer recorder.Close()
+						historyServer = history.NewService(historyStore, zoneManager, retention)
+					}
+				}
+			}
+
 			// Create services.
 			clientService := clients.NewClientService(deviceManager, clientManager, clientJwtManager)
 			userService := users.NewUserService(deviceManager, favoritesManager, groupManager, zoneManager, notificationManager, userManager, inviteManager, clientManager, settingsManager, clientJwtManager, userJwtManager)
@@ -320,6 +355,7 @@ func main() {
 			clientsapi.RegisterUserServiceServer(server, userService)
 			clientsapi.RegisterUserAuthServiceServer(server, userAuthService)
 			clientsapi.RegisterSystemServiceServer(server, systemService)
+			clientsapi.RegisterHistoryServiceServer(server, historyServer)
 
 			// Cross-check the authorization policy against what was actually
 			// registered above. Stale entries for removed RPCs are dead data

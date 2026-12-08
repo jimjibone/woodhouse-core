@@ -81,5 +81,8 @@ const transport = createGrpcWebTransport({
 const client = createClient(UserService, transport);
 
 export {
-	client as UserServiceClient
+	client as UserServiceClient,
+	// Shared with the other user-token clients (e.g. the history client) so
+	// they get the same auth interceptor and schema header.
+	transport as userTransport
 }

@@ -4,6 +4,9 @@
 	import { goto } from '$app/navigation';
 	import { DevicesStore, type DevicesStoreDevice } from '$lib/stores/devices-stream';
 	import { DeviceEvents, EndpointSection } from '$lib/components/wh/device';
+	import { HistorySection } from '$lib/components/wh/history';
+	import { HistorySelectorSchema } from '$lib/api/v2/clients/history_service_pb';
+	import { create } from '@bufbuild/protobuf';
 	import {
 		Device_DeviceType,
 		EndpointSchema,
@@ -27,7 +30,7 @@
 	import { cn } from '$lib/utils';
 	import {
 		Trash2Icon,
-		ChevronDownIcon,
+		ChevronRightIcon,
 		ComponentIcon,
 		BatteryWarningIcon,
 		BatteryLowIcon,
@@ -66,6 +69,23 @@
 	const isAdmin = $derived($userData.role === 'admin');
 
 	const endpoints = $derived(dev ? sortedEndpoints(dev.endpoints) : []);
+
+	// History is selected by device ID, which never changes for this page, so
+	// the selector objects are created once.
+	const historySelector = create(HistorySelectorSchema, { deviceIds: [deviceID ?? ''] });
+	const markerSelector = create(HistorySelectorSchema, {
+		deviceIds: [deviceID ?? ''],
+		serviceTypes: [Service_ServiceType.BUTTON, Service_ServiceType.ROTARY, Service_ServiceType.CAMERA]
+	});
+	// Buttons, rotaries and cameras report through events, not attributes, so
+	// their events are drawn as markers on the charts.
+	const hasEventSources = $derived(
+		dev
+			? [...iterServices(dev)].some(({ service }) =>
+					[Service_ServiceType.BUTTON, Service_ServiceType.ROTARY, Service_ServiceType.CAMERA].includes(service.typ)
+				)
+			: false
+	);
 
 	// Renaming is only offered when the device's info service reports the name
 	// attribute as writable; bridges that support rename advertise this.
@@ -236,6 +256,14 @@
 			</div>
 		{/if}
 
+		<!-- History: charts, plus the recorded events and actions -->
+		<HistorySection
+			selector={historySelector}
+			devices={[dev]}
+			moreTitle="Diagnostics"
+			markerSelector={hasEventSources ? markerSelector : undefined}
+		/>
+
 		<!-- Recent events -->
 		<div class="grid gap-3">
 			<h2 class="text-sm font-medium text-muted-foreground">Recent events</h2>
@@ -247,7 +275,7 @@
 			<Collapsible.Trigger
 				class="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer select-none"
 			>
-				<ChevronDownIcon class={cn('size-4 transition-transform duration-200', rawOpen && 'rotate-180')} />
+				<ChevronRightIcon class={cn('size-4 transition-transform duration-200', rawOpen && 'rotate-90')} />
 				Raw endpoint data
 			</Collapsible.Trigger>
 			<Collapsible.Content class="grid gap-2 pt-3">

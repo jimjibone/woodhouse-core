@@ -88,6 +88,17 @@ func (manager *GroupManager) Close() {
 	manager.wg.Wait()
 }
 
+// GroupName returns the name of a group, false when there is no such group.
+func (manager *GroupManager) GroupName(groupID string) (string, bool) {
+	manager.mu.RLock()
+	defer manager.mu.RUnlock()
+	grp, found := manager.groups[groupID]
+	if !found {
+		return "", false
+	}
+	return grp.Name, true
+}
+
 func (manager *GroupManager) GetListener() *queue.Sub[GroupUpdate] {
 	sub := manager.publisher.NewSub()
 	manager.listenerAdd <- sub

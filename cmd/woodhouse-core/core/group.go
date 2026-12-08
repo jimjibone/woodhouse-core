@@ -430,7 +430,7 @@ func (group *Group) HandleRequest(req *clientsapi.ActionRequest, deviceManager *
 			memberReq.ServiceId = member.ServiceID
 
 			log.Debugf("member: %q, request: %s", member.DeviceID, actionID)
-			deviceManager.PushActionRequest(clientID, memberReq)
+			deviceManager.PushActionRequest(clientID, memberReq, "group:"+group.GroupID)
 		}
 
 		// Let the requester know the the actions were sent to members.
@@ -462,6 +462,12 @@ func (group *Group) HandleRequest(req *clientsapi.ActionRequest, deviceManager *
 					if clientID == response.ClientID {
 						log.Debugf("member offline with pending action: %s", response.ClientID)
 						delete(actionIDs, actionID)
+						// The member action ends here too, for the history.
+						deviceManager.PushActionResponse(clientID, &clientsapi.ActionResponse{
+							ActionId: actionID,
+							Status:   clientsapi.ActionResponse_CANCELED,
+							Details:  "client went offline",
+						}, false)
 						deviceManager.PushActionResponse(GroupClientID, &clientsapi.ActionResponse{
 							ActionId: req.GetActionId(),
 							Status:   clientsapi.ActionResponse_CANCELED,

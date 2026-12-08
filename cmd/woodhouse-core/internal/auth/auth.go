@@ -30,6 +30,7 @@ func RequiresAuth(method string) bool {
 var userServicePrefixes = []string{
 	"/woodhouse.api.v2.clients.UserService/",
 	"/woodhouse.api.v2.clients.SystemService/",
+	"/woodhouse.api.v2.clients.HistoryService/",
 }
 
 func IsUserMethod(method string) bool {
@@ -82,6 +83,12 @@ var roleMap = map[string][]Role{
 	"/woodhouse.api.v2.clients.UserService/ImagesStream":             {AdminRole, UserRole},
 	"/woodhouse.api.v2.clients.UserService/GetSettings":              {AdminRole, UserRole},
 	"/woodhouse.api.v2.clients.UserService/UpdateSettings":           {AdminRole},
+
+	// History (time series) is read-only and open to every user.
+	"/woodhouse.api.v2.clients.HistoryService/ListSeries":   {AdminRole, UserRole},
+	"/woodhouse.api.v2.clients.HistoryService/QuerySeries":  {AdminRole, UserRole},
+	"/woodhouse.api.v2.clients.HistoryService/QueryEvents":  {AdminRole, UserRole},
+	"/woodhouse.api.v2.clients.HistoryService/QueryActions": {AdminRole, UserRole},
 
 	// System management (woodhouse-os): admins only.
 	"/woodhouse.api.v2.clients.SystemService/GetSystemInfo":    {AdminRole},

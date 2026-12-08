@@ -46,11 +46,12 @@ func TestFindMethod(t *testing.T) {
 
 func TestMethodAccess(t *testing.T) {
 	tests := map[string]Access{
-		"UserAuthService/Login":    AccessNone,
-		"AuthService/Ping":         AccessNone,
-		"UserService/GetDevices":   AccessUser,
-		"SystemService/Reboot":     AccessUser,
-		"ClientService/SendAction": AccessClient,
+		"UserAuthService/Login":      AccessNone,
+		"AuthService/Ping":           AccessNone,
+		"UserService/GetDevices":     AccessUser,
+		"SystemService/Reboot":       AccessUser,
+		"HistoryService/QuerySeries": AccessUser,
+		"ClientService/SendAction":   AccessClient,
 	}
 	for name, want := range tests {
 		md, err := findMethod(name)

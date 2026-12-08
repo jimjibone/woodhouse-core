@@ -3,7 +3,7 @@
 	import { WoodhouseIcon } from '$lib/components/wh/icons';
 	import { buttonVariants } from '$lib/components/ui/button';
 	import * as Collapsible from '$lib/components/ui/collapsible/index.js';
-	import { DownloadIcon, ChevronDownIcon } from '@lucide/svelte';
+	import { DownloadIcon, ChevronRightIcon } from '@lucide/svelte';
 	import { cn } from '$lib/utils';
 
 	type TrustInfo = {
@@ -79,7 +79,7 @@
 	<Collapsible.Trigger
 		class="flex w-full items-center gap-1.5 text-sm font-medium hover:text-foreground transition-colors cursor-pointer select-none"
 	>
-		<ChevronDownIcon class={cn('size-4 transition-transform duration-200', open && 'rotate-180')} />
+		<ChevronRightIcon class={cn('size-4 transition-transform duration-200', open && 'rotate-90')} />
 		{title}
 	</Collapsible.Trigger>
 {/snippet}

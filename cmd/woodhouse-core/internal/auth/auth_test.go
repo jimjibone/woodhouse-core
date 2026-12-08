@@ -22,6 +22,7 @@ func registeredMethods(t *testing.T) []string {
 	clientsapi.RegisterUserServiceServer(server, nil)
 	clientsapi.RegisterUserAuthServiceServer(server, nil)
 	clientsapi.RegisterSystemServiceServer(server, nil)
+	clientsapi.RegisterHistoryServiceServer(server, nil)
 
 	var methods []string
 	for name, info := range server.GetServiceInfo() {
@@ -190,5 +191,31 @@ func TestSystemServiceIsAdminOnlyUserMethod(t *testing.T) {
 		if got := IsUserAuthorised(method, role); got != want {
 			t.Errorf("IsUserAuthorised(%q, %s) = %v, want %v", method, role, got, want)
 		}
+	}
+}
+
+func TestHistoryServiceIsUserReadableUserMethod(t *testing.T) {
+	// Not a user method would let any paired client (bridge) read every
+	// device's history with its own token.
+	for _, rpc := range []string{"ListSeries", "QuerySeries", "QueryEvents", "QueryActions"} {
+		method := "/woodhouse.api.v2.clients.HistoryService/" + rpc
+		if !IsUserMethod(method) {
+			t.Fatalf("%q must be a user method", method)
+		}
+		if !RequiresAuth(method) {
+			t.Fatalf("%q must require auth", method)
+		}
+		for role, want := range map[Role]bool{AdminRole: true, UserRole: true, NoAuthRole: false} {
+			if got := IsUserAuthorised(method, role); got != want {
+				t.Errorf("IsUserAuthorised(%q, %s) = %v, want %v", method, role, got, want)
+			}
+		}
+	}
+
+	// A method added to the service without a policy entry fails the coverage check.
+	added := "/woodhouse.api.v2.clients.HistoryService/SomeNewMethod"
+	err := VerifyPolicyCoverage(append(registeredMethods(t), added))
+	if err == nil || !strings.Contains(err.Error(), added) {
+		t.Errorf("expected the coverage check to name %q, got %v", added, err)
 	}
 }

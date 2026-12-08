@@ -106,6 +106,18 @@ func (manager *ZoneManager) GetListener() *queue.Sub[ZoneUpdate] {
 	return sub
 }
 
+// GetZone returns a copy of the zone, or nil if there is no such zone.
+func (manager *ZoneManager) GetZone(zoneID string) *Zone {
+	manager.mu.RLock()
+	defer manager.mu.RUnlock()
+
+	zone, found := manager.zones[zoneID]
+	if !found {
+		return nil
+	}
+	return zone.Clone()
+}
+
 // GetZoneForDevice reports the ID of the zone holding a device, or "" if it is
 // unassigned.
 func (manager *ZoneManager) GetZoneForDevice(deviceID string) string {

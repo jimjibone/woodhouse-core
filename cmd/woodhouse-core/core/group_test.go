@@ -271,6 +271,11 @@ func TestGroupHandleRequestFansOutCommand(t *testing.T) {
 		}
 		delete(want, got)
 
+		// The history record attributes the member actions to the group.
+		if want := "group:" + group.GroupID; memberReq.Origin != want {
+			t.Errorf("member request origin = %q, want %q", memberReq.Origin, want)
+		}
+
 		cmd := memberReq.Request.GetCommand()
 		if cmd == nil || cmd.GetId() != "set" || len(cmd.GetParams()) != 1 || cmd.GetParams()[0].GetValue().GetInt() != 40 {
 			t.Errorf("member command = %v", memberReq.Request.GetAction())

@@ -4,6 +4,9 @@
 	import { ZonesStore } from '$lib/stores/zones-stream';
 	import type { Zone } from '$lib/api/v2/clients/zone_pb';
 	import { DeviceCard } from '$lib/components/wh/device';
+	import { HistorySection } from '$lib/components/wh/history';
+	import { HistorySelectorSchema } from '$lib/api/v2/clients/history_service_pb';
+	import { create } from '@bufbuild/protobuf';
 	import { zoneIcon } from '$lib/zone-icons';
 	import { MapPinIcon } from '@lucide/svelte';
 	import { search } from '$lib/stores/search';
@@ -35,6 +38,10 @@
 
 	const zoneID = $derived(page.params.slug);
 	const zone = $derived(zones.find((z) => z.id === zoneID));
+
+	// Only changes with the zone ID, so the history view is not reset by
+	// unrelated stream updates.
+	const historySelector = $derived(create(HistorySelectorSchema, { zoneId: zoneID ?? '' }));
 
 	// Only call a zone missing once the stream has actually delivered its state,
 	// otherwise a reload shows "not found" for a moment before the zone arrives.
@@ -108,6 +115,10 @@
 						</p>
 					</div>
 				{/each}
+			</div>
+
+			<div class="mt-3">
+				<HistorySection selector={historySelector} {devices} zone />
 			</div>
 		{/if}
 	</main>

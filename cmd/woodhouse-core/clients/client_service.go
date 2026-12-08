@@ -502,6 +502,15 @@ func (service *ClientService) sendRequestedDevice(send func(*clientsapi.DeviceSt
 	return nil
 }
 
+// actionOrigin names the client that sent an action, for the history record.
+func actionOrigin(ctx context.Context) string {
+	claims, _ := ctx.Value("claims").(*AccessTokenClaims)
+	if claims == nil {
+		return "client:"
+	}
+	return "client:" + claims.ClientID
+}
+
 func (service *ClientService) SendAction(req *clientsapi.ActionRequest, server clientsapi.ClientService_SendActionServer) error {
 	if req.DeviceId == "" {
 		return status.Error(codes.InvalidArgument, "device_id required")
@@ -521,22 +530,25 @@ func (service *ClientService) SendAction(req *clientsapi.ActionRequest, server c
 	service.log.Infof("action %q for %q started: %s", actionID, clientID, req)
 	defer service.log.Infof("action %q finished", actionID)
 
+	req.ActionId = actionID
+	origin := actionOrigin(server.Context())
+
 	// A wrong action is reported to the requester as a final response.
 	if err := service.deviceManager.ValidateAction(req); err != nil {
 		var actionErr *core.ActionError
 		if errors.As(err, &actionErr) {
 			service.log.Infof("action %q rejected: %s", actionID, actionErr)
-			return server.Send(actionErr.Response(actionID))
+			res := actionErr.Response(actionID)
+			service.deviceManager.PushRejectedAction(clientID, req, origin, res)
+			return server.Send(res)
 		}
 		return err
 	}
 
-	req.ActionId = actionID
-
 	sub := service.deviceManager.GetActionResponses()
 	defer sub.Close()
 
-	service.deviceManager.PushActionRequest(clientID, req)
+	service.deviceManager.PushActionRequest(clientID, req, origin)
 
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -548,12 +560,15 @@ func (service *ClientService) SendAction(req *clientsapi.ActionRequest, server c
 		case <-ticker.C:
 			// Time out requests if no status has been received.
 			if lastStatus == clientsapi.ActionResponse_UNDEFINED {
-				// Push the update out to the user.
-				err := server.Send(&clientsapi.ActionResponse{
+				// Push the update out to the user. The final status is decided
+				// here, so it is published for the history too.
+				res := &clientsapi.ActionResponse{
 					ActionId: actionID,
 					Status:   clientsapi.ActionResponse_CANCELED,
 					Details:  "client didn't respond",
-				})
+				}
+				service.deviceManager.PushActionResponse(clientID, res, false)
+				err := server.Send(res)
 				if err != nil {
 					service.log.Warnf("action %q send err: %s", actionID, err)
 					return status.Errorf(codes.Unknown, "failed to send")
@@ -587,12 +602,15 @@ func (service *ClientService) SendAction(req *clientsapi.ActionRequest, server c
 						}
 					}
 				} else if update.Offline {
-					// Push the update out to the user.
-					err := server.Send(&clientsapi.ActionResponse{
+					// Push the update out to the user, and publish it for the
+					// history.
+					res := &clientsapi.ActionResponse{
 						ActionId: actionID,
 						Status:   clientsapi.ActionResponse_CANCELED,
 						Details:  "client went offline",
-					})
+					}
+					service.deviceManager.PushActionResponse(clientID, res, false)
+					err := server.Send(res)
 					if err != nil {
 						service.log.Warnf("action %q send err: %s", actionID, err)
 						return status.Errorf(codes.Unknown, "failed to send")

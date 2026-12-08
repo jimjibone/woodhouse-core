@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/yamlfile"
@@ -16,13 +17,33 @@ type CoreConfig struct {
 	// ShowInstanceName opts the admin interface into showing InstanceName in
 	// place of the Woodhouse product name. Off by default, so a single-server
 	// install just says "Woodhouse".
-	ShowInstanceName bool         `yaml:"show-instance-name"`
-	Server           ServerConfig `yaml:"server"`
+	ShowInstanceName bool          `yaml:"show-instance-name"`
+	Server           ServerConfig  `yaml:"server"`
+	History          HistoryConfig `yaml:"history"`
 }
 
 type ServerConfig struct {
 	ApiAddr string `yaml:"api-addr"`
 	WebAddr string `yaml:"web-addr"`
+}
+
+// HistoryConfig configures the history (time series) store, which lives in
+// history.sqlite in the config directory.
+type HistoryConfig struct {
+	Enabled   bool                   `yaml:"enabled"`
+	Retention HistoryRetentionConfig `yaml:"retention"`
+}
+
+// HistoryRetentionConfig is how long each kind of history is kept. Zero keeps
+// it forever. Raw samples are the bulk of the data, so they are kept for the
+// shortest time; the rollups they are summarised into last much longer.
+type HistoryRetentionConfig struct {
+	Raw      time.Duration `yaml:"raw"`
+	Rollup1m time.Duration `yaml:"rollup-1m"`
+	Rollup1h time.Duration `yaml:"rollup-1h"`
+	States   time.Duration `yaml:"states"`
+	Events   time.Duration `yaml:"events"`
+	Actions  time.Duration `yaml:"actions"`
 }
 
 var LoadedConfig CoreConfig = defaultConfig
@@ -31,6 +52,17 @@ var defaultConfig = CoreConfig{
 	Server: ServerConfig{
 		ApiAddr: "localhost:4000",
 		WebAddr: "localhost:4080",
+	},
+	History: HistoryConfig{
+		Enabled: true,
+		Retention: HistoryRetentionConfig{
+			Raw:      30 * 24 * time.Hour,
+			Rollup1m: 365 * 24 * time.Hour,
+			Rollup1h: 0, // Forever.
+			States:   0, // Forever, they are sparse.
+			Events:   365 * 24 * time.Hour,
+			Actions:  365 * 24 * time.Hour,
+		},
 	},
 }
 
@@ -194,6 +226,23 @@ func (c *CoreConfig) Verify() error {
 	}
 	if err := c.Server.Verify(); err != nil {
 		return err
+	}
+	if err := c.History.Verify(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Returns an error if the config is not valid.
+func (c HistoryConfig) Verify() error {
+	r := c.Retention
+	for name, d := range map[string]time.Duration{
+		"raw": r.Raw, "rollup-1m": r.Rollup1m, "rollup-1h": r.Rollup1h,
+		"states": r.States, "events": r.Events, "actions": r.Actions,
+	} {
+		if d < 0 {
+			return fmt.Errorf("history.retention.%s must not be negative", name)
+		}
 	}
 	return nil
 }

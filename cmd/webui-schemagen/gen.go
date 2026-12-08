@@ -36,6 +36,7 @@ export interface FieldDescriptor {
 
 export interface AttributeDescriptor extends FieldDescriptor {
 	perms: 'ro' | 'rw';
+	history: 'sample' | 'counter' | 'state' | 'none';
 }
 
 export interface CommandDescriptor {
@@ -309,6 +310,7 @@ func writeField(b *bytes.Buffer, indent string, f *schema.Field, perms string) {
 	p("%stype: %s,\n", in, quote(string(f.Type)))
 	if perms != "" {
 		p("%sperms: %s,\n", in, quote(perms))
+		p("%shistory: %s,\n", in, quote(string(f.HistoryKind())))
 	}
 	p("%srequired: %t,\n", in, f.Required)
 	p("%sfeatures: [%s],\n", in, joinQuoted(f.Features))

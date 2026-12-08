@@ -41,6 +41,7 @@ type DeviceManager struct {
 	txDeviceUpdates   *queue.Pub[txDeviceUpdate]
 	actionRequests    *queue.Pub[ActionRequest]
 	actionResponses   *queue.Pub[ActionResponse]
+	rejectedActions   *queue.Pub[RejectedAction]
 	imageRequests     *queue.Pub[ImageRequest]
 	imageResponses    *queue.Pub[ImageResponse]
 	imageCacheMu      sync.RWMutex
@@ -97,12 +98,25 @@ type removalUpdate struct {
 type ActionRequest struct {
 	ClientID string
 	Request  *clientsapi.ActionRequest
+
+	// Origin is who sent the action: "user:<user id>", "client:<client id>" or
+	// "group:<group id>". It is only recorded (see the history recorder), the
+	// receiving client never sees it.
+	Origin string
 }
 
 type ActionResponse struct {
 	ClientID string
 	Response *clientsapi.ActionResponse
 	Offline  bool
+}
+
+// RejectedAction is an action refused before it was sent to its client, with
+// the final response its sender got. It is only recorded (see the history
+// recorder).
+type RejectedAction struct {
+	ActionRequest
+	Response *clientsapi.ActionResponse
 }
 
 type ImageRequest struct {
@@ -150,7 +164,8 @@ func NewDeviceManager(store stores.Store) (*DeviceManager, error) {
 		txDeviceUpdates:   queue.NewPub[txDeviceUpdate](),
 		actionRequests:    queue.NewPub[ActionRequest](),
 		actionResponses:   queue.NewPub[ActionResponse](),
-		imageRequests:     queue.NewPub[ImageRequest](),
+		rejectedActions:   queue.NewPub[RejectedAction](),
+		imageRequests:    queue.NewPub[ImageRequest](),
 		imageResponses:    queue.NewPub[ImageResponse](),
 		imageCache:        make(map[string]*CachedImage),
 		imageCacheUpdates: queue.NewPub[*CachedImage](),
@@ -234,10 +249,14 @@ func (manager *DeviceManager) SetClientOffline(clientID string) {
 	manager.rxDeviceUpdates.Push(rxDeviceUpdate{ClientID: clientID, Offline: true})
 }
 
-func (manager *DeviceManager) PushActionRequest(clientID string, req *clientsapi.ActionRequest) {
+// PushActionRequest queues an action for the client that provides the device.
+// origin says who sent it, e.g. "user:alice", "client:reactor" or
+// "group:lounge".
+func (manager *DeviceManager) PushActionRequest(clientID string, req *clientsapi.ActionRequest, origin string) {
 	manager.actionRequests.Pub(ActionRequest{
 		ClientID: clientID,
 		Request:  req,
+		Origin:   origin,
 	})
 }
 
@@ -255,6 +274,19 @@ func (manager *DeviceManager) PushActionResponse(clientID string, res *clientsap
 
 func (manager *DeviceManager) GetActionResponses() *queue.Sub[ActionResponse] {
 	return manager.actionResponses.NewSub()
+}
+
+// PushRejectedAction reports an action that was refused before dispatch. Its
+// client never sees it.
+func (manager *DeviceManager) PushRejectedAction(clientID string, req *clientsapi.ActionRequest, origin string, res *clientsapi.ActionResponse) {
+	manager.rejectedActions.Pub(RejectedAction{
+		ActionRequest: ActionRequest{ClientID: clientID, Request: req, Origin: origin},
+		Response:      res,
+	})
+}
+
+func (manager *DeviceManager) GetRejectedActions() *queue.Sub[RejectedAction] {
+	return manager.rejectedActions.NewSub()
 }
 
 func (manager *DeviceManager) PushImageRequest(clientID string, req *clientsapi.ImageRequest) {
