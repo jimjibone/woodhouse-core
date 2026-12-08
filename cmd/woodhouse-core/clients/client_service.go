@@ -550,76 +550,9 @@ func (service *ClientService) SendAction(req *clientsapi.ActionRequest, server c
 
 	service.deviceManager.PushActionRequest(clientID, req, origin)
 
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-
-	lastStatus := clientsapi.ActionResponse_UNDEFINED
-
-	for {
-		select {
-		case <-ticker.C:
-			// Time out requests if no status has been received.
-			if lastStatus == clientsapi.ActionResponse_UNDEFINED {
-				// Push the update out to the user. The final status is decided
-				// here, so it is published for the history too.
-				res := &clientsapi.ActionResponse{
-					ActionId: actionID,
-					Status:   clientsapi.ActionResponse_CANCELED,
-					Details:  "client didn't respond",
-				}
-				service.deviceManager.PushActionResponse(clientID, res, false)
-				err := server.Send(res)
-				if err != nil {
-					service.log.Warnf("action %q send err: %s", actionID, err)
-					return status.Errorf(codes.Unknown, "failed to send")
-				}
-				return nil
-			}
-
-		case update := <-sub.Sub():
-			if update.ClientID == clientID {
-				service.log.Infof("action %q update: %s", actionID, update)
-				if update.Response != nil {
-					if update.Response.GetActionId() == actionID {
-						// Update the last status.
-						lastStatus = update.Response.Status
-
-						// Push the update out to the user.
-						err := server.Send(&clientsapi.ActionResponse{
-							ActionId: actionID,
-							Status:   update.Response.Status,
-							Details:  update.Response.Details,
-							Result:   update.Response.Result,
-						})
-						if err != nil {
-							service.log.Warnf("action %q send err: %s", actionID, err)
-							return status.Errorf(codes.Unknown, "failed to send")
-						}
-
-						// If status is final then return.
-						if update.Response.Status >= clientsapi.ActionResponse_COMPLETE {
-							return nil
-						}
-					}
-				} else if update.Offline {
-					// Push the update out to the user, and publish it for the
-					// history.
-					res := &clientsapi.ActionResponse{
-						ActionId: actionID,
-						Status:   clientsapi.ActionResponse_CANCELED,
-						Details:  "client went offline",
-					}
-					service.deviceManager.PushActionResponse(clientID, res, false)
-					err := server.Send(res)
-					if err != nil {
-						service.log.Warnf("action %q send err: %s", actionID, err)
-						return status.Errorf(codes.Unknown, "failed to send")
-					}
-					return nil
-				}
-			}
-		}
-	}
+	// The device manager ends an action its client never finishes (TIMEOUT)
+	// or abandons by going offline (CANCELED), so a final status always comes.
+	return service.deviceManager.RelayActionResponses(server.Context(), sub, actionID, server.Send)
 }
 
 func (service *ClientService) SendImageRequest(req *clientsapi.ImageRequest, server clientsapi.ClientService_SendImageRequestServer) error {

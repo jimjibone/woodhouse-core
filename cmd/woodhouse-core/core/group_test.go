@@ -237,6 +237,7 @@ func TestGroupHandleRequestFansOutCommand(t *testing.T) {
 		},
 		actionRequests:  queue.NewPub[ActionRequest](),
 		actionResponses: queue.NewPub[ActionResponse](),
+		actions:         newActionTracker(),
 	}
 	group := testGroup(
 		&GroupMember{DeviceID: "dev-a", EndpointID: "1", ServiceID: "light"},
@@ -305,7 +306,9 @@ func TestGroupHandleRequestFansOutCommand(t *testing.T) {
 
 	for {
 		got := receive(t, responses, "the final response")
-		if got.ClientID != GroupClientID {
+		// Progress (the group refreshing its timeout while members work) is
+		// not final.
+		if got.ClientID != GroupClientID || got.Response.GetStatus() < clientsapi.ActionResponse_COMPLETE {
 			continue
 		}
 		if got.Response.GetActionId() != req.GetActionId() || got.Response.GetStatus() != clientsapi.ActionResponse_COMPLETE {
@@ -325,6 +328,7 @@ func TestGroupHandleRequestFansOutWrite(t *testing.T) {
 		devices:         map[string]*Device{"dev-a": {ClientID: "client-a", ID: "dev-a"}},
 		actionRequests:  queue.NewPub[ActionRequest](),
 		actionResponses: queue.NewPub[ActionResponse](),
+		actions:         newActionTracker(),
 	}
 	group := testGroup(&GroupMember{DeviceID: "dev-a", EndpointID: "2", ServiceID: "light"})
 

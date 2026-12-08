@@ -440,54 +440,44 @@ func (group *Group) HandleRequest(req *clientsapi.ActionRequest, deviceManager *
 			Details:  "",
 		}, false)
 
-		// Wait for all member requests to finish.
+		// Wait for all member requests to finish. Every member action gets a
+		// final status: the device manager ends one whose client never
+		// finishes it (TIMEOUT) or goes offline (CANCELED).
+		var failure *clientsapi.ActionResponse
 		for response := range sub.Sub() {
-			if response.Response != nil {
-				if _, found := actionIDs[response.Response.ActionId]; found {
-					log.Debugf("member response: %s", response.Response)
-					if response.Response.Status >= clientsapi.ActionResponse_COMPLETE {
-						delete(actionIDs, response.Response.ActionId)
-						if response.Response.Status >= clientsapi.ActionResponse_TIMEOUT {
-							deviceManager.PushActionResponse(GroupClientID, &clientsapi.ActionResponse{
-								ActionId: req.GetActionId(),
-								Status:   response.Response.Status,
-								Details:  response.Response.Details,
-							}, false)
-						}
-					}
-				}
-			} else if response.Offline {
-				// Is the client going offline related to one of our actions?
-				for actionID, clientID := range actionIDs {
-					if clientID == response.ClientID {
-						log.Debugf("member offline with pending action: %s", response.ClientID)
-						delete(actionIDs, actionID)
-						// The member action ends here too, for the history.
-						deviceManager.PushActionResponse(clientID, &clientsapi.ActionResponse{
-							ActionId: actionID,
-							Status:   clientsapi.ActionResponse_CANCELED,
-							Details:  "client went offline",
-						}, false)
-						deviceManager.PushActionResponse(GroupClientID, &clientsapi.ActionResponse{
-							ActionId: req.GetActionId(),
-							Status:   clientsapi.ActionResponse_CANCELED,
-							Details:  "client went offline",
-						}, false)
-					}
+			res := response.Response
+			if res == nil {
+				continue
+			}
+			if _, found := actionIDs[res.GetActionId()]; !found {
+				continue
+			}
+			log.Debugf("member response: %s", res)
+			if res.GetStatus() >= clientsapi.ActionResponse_COMPLETE {
+				delete(actionIDs, res.GetActionId())
+				if res.GetStatus() >= clientsapi.ActionResponse_TIMEOUT && failure == nil {
+					failure = res
 				}
 			}
 			if len(actionIDs) == 0 {
 				break
 			}
+			// Members are still working: restart the group action's timeout,
+			// which would otherwise end it before a slow member.
+			deviceManager.PushActionResponse(GroupClientID, &clientsapi.ActionResponse{
+				ActionId: req.GetActionId(),
+				Status:   clientsapi.ActionResponse_SENT,
+			}, false)
 		}
 		sub.Close()
 		log.Debugf("finished waiting for responses")
 
-		// Member command results are not merged: the group completes without a result.
-		deviceManager.PushActionResponse(GroupClientID, &clientsapi.ActionResponse{
-			ActionId: req.GetActionId(),
-			Status:   clientsapi.ActionResponse_COMPLETE,
-			Details:  "",
-		}, false)
+		// One final status for the group: the first member failure, or
+		// complete. Member command results are not merged.
+		final := &clientsapi.ActionResponse{ActionId: req.GetActionId(), Status: clientsapi.ActionResponse_COMPLETE}
+		if failure != nil {
+			final.Status, final.Details = failure.GetStatus(), failure.GetDetails()
+		}
+		deviceManager.PushActionResponse(GroupClientID, final, false)
 	}
 }

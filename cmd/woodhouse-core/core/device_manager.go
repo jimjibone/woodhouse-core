@@ -42,6 +42,7 @@ type DeviceManager struct {
 	actionRequests    *queue.Pub[ActionRequest]
 	actionResponses   *queue.Pub[ActionResponse]
 	rejectedActions   *queue.Pub[RejectedAction]
+	actions           *actionTracker
 	imageRequests     *queue.Pub[ImageRequest]
 	imageResponses    *queue.Pub[ImageResponse]
 	imageCacheMu      sync.RWMutex
@@ -165,7 +166,8 @@ func NewDeviceManager(store stores.Store) (*DeviceManager, error) {
 		actionRequests:    queue.NewPub[ActionRequest](),
 		actionResponses:   queue.NewPub[ActionResponse](),
 		rejectedActions:   queue.NewPub[RejectedAction](),
-		imageRequests:    queue.NewPub[ImageRequest](),
+		actions:           newActionTracker(),
+		imageRequests:   queue.NewPub[ImageRequest](),
 		imageResponses:    queue.NewPub[ImageResponse](),
 		imageCache:        make(map[string]*CachedImage),
 		imageCacheUpdates: queue.NewPub[*CachedImage](),
@@ -207,6 +209,7 @@ func NewDeviceManager(store stores.Store) (*DeviceManager, error) {
 func (manager *DeviceManager) Close() {
 	manager.close()
 	manager.wg.Wait()
+	manager.actions.stopAll()
 
 	err := manager.saveIfChanged()
 	if err != nil {
@@ -252,7 +255,14 @@ func (manager *DeviceManager) SetClientOffline(clientID string) {
 // PushActionRequest queues an action for the client that provides the device.
 // origin says who sent it, e.g. "user:alice", "client:reactor" or
 // "group:lounge".
+//
+// The action is tracked until it has a final status: core ends it as TIMEOUT
+// if the client says nothing within DefaultActionAckTimeout, or gives no final
+// status within DefaultActionFinalTimeout of its last status, and as CANCELED
+// if the client goes offline.
 func (manager *DeviceManager) PushActionRequest(clientID string, req *clientsapi.ActionRequest, origin string) {
+	// Tracked before it is sent, so a quick response is never missed.
+	manager.actions.start(req.GetActionId(), clientID, manager.endAction(req.GetActionId()))
 	manager.actionRequests.Pub(ActionRequest{
 		ClientID: clientID,
 		Request:  req,
@@ -264,12 +274,71 @@ func (manager *DeviceManager) GetActionRequests() *queue.Sub[ActionRequest] {
 	return manager.actionRequests.NewSub()
 }
 
+// PushActionResponse publishes a client's response to an action, or with a nil
+// res and offline set, that the client went offline. Going offline ends the
+// client's unfinished actions as CANCELED.
 func (manager *DeviceManager) PushActionResponse(clientID string, res *clientsapi.ActionResponse, offline bool) {
+	if res != nil {
+		manager.actions.update(res.GetActionId(), res.GetStatus(), manager.endAction(res.GetActionId()))
+	}
 	manager.actionResponses.Pub(ActionResponse{
 		ClientID: clientID,
 		Response: res,
 		Offline:  offline,
 	})
+	if res == nil && offline {
+		for _, id := range manager.actions.clientOffline(clientID) {
+			manager.endAction(id)(clientID, clientsapi.ActionResponse_CANCELED, "client went offline")
+		}
+	}
+}
+
+// RelayActionResponses sends the responses to one action, taken from sub, to
+// its sender until the final one. If the sender goes away first (ctx done) it
+// stops; the action itself carries on and is still recorded. sub must be
+// taken before the action is pushed.
+func (manager *DeviceManager) RelayActionResponses(ctx context.Context, sub *queue.Sub[ActionResponse], actionID string, send func(*clientsapi.ActionResponse) error) error {
+	for {
+		select {
+		case <-ctx.Done():
+			manager.log.Infof("action %q sender went away", actionID)
+			return ctx.Err()
+
+		case update, ok := <-sub.Sub():
+			if !ok {
+				return status.Error(codes.Unavailable, "shutting down")
+			}
+			if update.Response == nil || update.Response.GetActionId() != actionID {
+				continue
+			}
+			manager.log.Infof("action %q update: %s", actionID, update)
+			err := send(&clientsapi.ActionResponse{
+				ActionId: actionID,
+				Status:   update.Response.Status,
+				Details:  update.Response.Details,
+				Result:   update.Response.Result,
+			})
+			if err != nil {
+				manager.log.Warnf("action %q send err: %s", actionID, err)
+				return status.Errorf(codes.Unknown, "failed to send")
+			}
+			if update.Response.Status >= clientsapi.ActionResponse_COMPLETE {
+				return nil
+			}
+		}
+	}
+}
+
+// endAction returns the function that publishes the final status core gives
+// an action it ended.
+func (manager *DeviceManager) endAction(actionID string) func(clientID string, st clientsapi.ActionResponse_ActionStatus, details string) {
+	return func(clientID string, st clientsapi.ActionResponse_ActionStatus, details string) {
+		manager.log.Infof("action %q for %q ended by core: %s (%s)", actionID, clientID, st, details)
+		manager.actionResponses.Pub(ActionResponse{
+			ClientID: clientID,
+			Response: &clientsapi.ActionResponse{ActionId: actionID, Status: st, Details: details},
+		})
+	}
 }
 
 func (manager *DeviceManager) GetActionResponses() *queue.Sub[ActionResponse] {

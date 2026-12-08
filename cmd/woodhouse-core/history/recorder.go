@@ -31,9 +31,11 @@ const (
 	maxFutureSkew = time.Minute
 
 	// An action that gets no final status within this is recorded as timed
-	// out. A response that arrives before its request is held for a short
-	// while for the request.
-	openActionTTL    = 10 * time.Minute
+	// out. The device manager already ends every action it sends (see
+	// core.DefaultActionFinalTimeout, restarted by each status), so this is
+	// only a backstop and is well past that. A response that arrives before
+	// its request is held for a short while for the request.
+	openActionTTL    = time.Hour
 	earlyResponseTTL = time.Minute
 )
 

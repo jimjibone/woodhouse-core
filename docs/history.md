@@ -81,10 +81,12 @@ user's, client's or group's display name at the time.
 - An action refused before it is sent (an unknown attribute or command,
   invalid values, a read-only attribute) is stored with the error its sender
   got (`ERR_INVALID`, `ERR_READONLY`).
-- A final status decided by core rather than the bridge is stored too: the
-  bridge did not answer within 5 seconds, or went offline (`CANCELED`).
-- An action still without a final status after 10 minutes is ended as
-  `TIMEOUT`.
+- Core ends every action its bridge does not finish, and that final status is
+  stored and sent to the sender like any other: `TIMEOUT` when the bridge
+  gives no status within 5 seconds, or no final status within 10 minutes of
+  its last one (sleepy devices can keep an action queued until they wake);
+  `CANCELED` when the bridge goes offline. A sender that disconnects does not
+  cancel its action: it still runs and is recorded.
 
 ### Core runs
 
