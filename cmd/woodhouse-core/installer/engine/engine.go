@@ -1,0 +1,161 @@
+// Package engine is a minimal client for the Docker-compatible REST API that
+// rootless podman and Docker both serve on a unix socket. Only the fields
+// the installer uses are modelled. Paths are unversioned on purpose: Docker
+// rejects old API versions and podman's compat API tops out lower, so no
+// version prefix is the common ground.
+package engine
+
+import (
+	"context"
+	"errors"
+)
+
+// Kind is the engine implementation.
+type Kind int
+
+const (
+	KindUnknown Kind = iota
+	KindPodman
+	KindDocker
+)
+
+func (k Kind) String() string {
+	switch k {
+	case KindPodman:
+		return "podman"
+	case KindDocker:
+		return "docker"
+	}
+	return "unknown"
+}
+
+// ErrNotFound is returned (wrapped) when the engine answers 404.
+var ErrNotFound = errors.New("not found")
+
+// Info describes the engine behind a socket.
+type Info struct {
+	Kind       Kind
+	Version    string
+	Arch       string // Normalised: amd64, arm64, ...
+	Rootless   bool
+	SocketPath string
+}
+
+// Engine is what the installer needs from a container engine. Names are
+// container or volume names or ids.
+type Engine interface {
+	Ping(ctx context.Context) error
+
+	// PullImage pulls ref and waits for the pull to finish.
+	PullImage(ctx context.Context, ref string) error
+	InspectImage(ctx context.Context, ref string) (ImageInfo, error)
+
+	CreateContainer(ctx context.Context, name string, req CreateRequest) (id string, err error)
+	StartContainer(ctx context.Context, id string) error
+	StopContainer(ctx context.Context, id string, timeoutSeconds int) error
+	RestartContainer(ctx context.Context, id string, timeoutSeconds int) error
+	RemoveContainer(ctx context.Context, id string) error
+	InspectContainer(ctx context.Context, id string) (ContainerInfo, error)
+	// ListContainers lists all containers (running or not) that carry every
+	// label, each "key" or "key=value".
+	ListContainers(ctx context.Context, labels []string) ([]ContainerSummary, error)
+	// Logs calls fn for each log line until the logs end, fn fails or ctx
+	// ends.
+	Logs(ctx context.Context, id string, opts LogOptions, fn func(LogLine) error) error
+
+	CreateVolume(ctx context.Context, name string, labels map[string]string) error
+	RemoveVolume(ctx context.Context, name string) error
+	ListVolumes(ctx context.Context, labels []string) ([]string, error)
+}
+
+// ImageInfo is the part of an image inspect the installer checks.
+type ImageInfo struct {
+	ID           string
+	RepoDigests  []string
+	Architecture string
+}
+
+// CreateRequest is the body of a container create.
+type CreateRequest struct {
+	Image      string            `json:"Image"`
+	User       string            `json:"User,omitempty"`
+	Env        []string          `json:"Env,omitempty"`
+	Labels     map[string]string `json:"Labels,omitempty"`
+	HostConfig HostConfig        `json:"HostConfig"`
+}
+
+type HostConfig struct {
+	NetworkMode    string            `json:"NetworkMode,omitempty"`
+	ReadonlyRootfs bool              `json:"ReadonlyRootfs,omitempty"`
+	Tmpfs          map[string]string `json:"Tmpfs,omitempty"`
+	CapDrop        []string          `json:"CapDrop,omitempty"`
+	SecurityOpt    []string          `json:"SecurityOpt,omitempty"`
+	Memory         int64             `json:"Memory,omitempty"`
+	PidsLimit      int64             `json:"PidsLimit,omitempty"`
+	RestartPolicy  RestartPolicy     `json:"RestartPolicy"`
+	Mounts         []Mount           `json:"Mounts,omitempty"`
+	Devices        []DeviceMapping   `json:"Devices,omitempty"`
+	GroupAdd       []string          `json:"GroupAdd,omitempty"`
+	ExtraHosts     []string          `json:"ExtraHosts,omitempty"`
+	Annotations    map[string]string `json:"Annotations,omitempty"`
+	LogConfig      LogConfig         `json:"LogConfig"`
+}
+
+type RestartPolicy struct {
+	Name string `json:"Name"`
+}
+
+type Mount struct {
+	Type   string `json:"Type"`
+	Source string `json:"Source"`
+	Target string `json:"Target"`
+}
+
+type DeviceMapping struct {
+	PathOnHost        string `json:"PathOnHost"`
+	PathInContainer   string `json:"PathInContainer"`
+	CgroupPermissions string `json:"CgroupPermissions"`
+}
+
+type LogConfig struct {
+	Type   string            `json:"Type"`
+	Config map[string]string `json:"Config,omitempty"`
+}
+
+// ContainerSummary is one row of a container list.
+type ContainerSummary struct {
+	ID     string
+	Names  []string
+	Image  string
+	Labels map[string]string
+	State  string // The engine's state word, e.g. "running".
+}
+
+// ContainerInfo is the part of a container inspect the installer reports.
+type ContainerInfo struct {
+	ID           string
+	Name         string
+	Labels       map[string]string
+	Status       string // The engine's state word, e.g. "running".
+	ExitCode     int
+	StartedAtMs  int64 // Zero if never started.
+	FinishedAtMs int64 // Zero if never finished.
+	RestartCount int
+}
+
+// LogOptions selects which logs to read.
+type LogOptions struct {
+	Tail       int
+	Follow     bool
+	Timestamps bool
+}
+
+// LogLine is one line of container output.
+type LogLine struct {
+	Stderr bool
+	TimeMs int64 // Zero if timestamps were not requested.
+	Line   string
+}
+
+// compile-time check that Client implements Engine.
+var _ Engine = (*Client)(nil)

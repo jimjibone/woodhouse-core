@@ -24,6 +24,7 @@ import (
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/config"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/core"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/history"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/auth"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/limits"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/yamlfile"
@@ -75,6 +76,12 @@ func main() {
 				Name:      "local-socket",
 				Usage:     "Serve local-only services (device bootstrap) on the unix socket at `PATH`",
 				EnvVars:   []string{"WOODHOUSE_LOCAL_SOCKET"},
+				TakesFile: true,
+			},
+			&cli.StringFlag{
+				Name:      "container-socket",
+				Usage:     "Run installed clients with the podman or Docker engine at unix socket `PATH` (default: look for rootless podman, then Docker)",
+				EnvVars:   []string{"WOODHOUSE_CONTAINER_SOCKET"},
 				TakesFile: true,
 			},
 			&cli.StringFlag{
@@ -329,6 +336,35 @@ func main() {
 				}
 			}
 
+			// The client installer is not essential either; see
+			// installer.DisabledService.
+			var installerServer clientsapi.ClientInstallServiceServer = installer.DisabledService{}
+			if installerConfig := config.LoadedConfig.Installer; !installerConfig.Enabled {
+				log.Infof("client installer is disabled")
+			} else {
+				if socket := args.String("container-socket"); socket != "" {
+					installerConfig.ContainerSocket = socket
+				}
+				keys, err := installer.LoadTrustedKeys(installerConfig.TrustedKeys)
+				if err != nil {
+					log.Errorf("client installer is unavailable: %s", err)
+				} else {
+					installerManager, err := installer.New(installer.Options{
+						ConfigDir: paths.AbsPathify(args.Path("config-dir")),
+						Config:    installerConfig,
+						APIAddr:   config.LoadedConfig.Server.ApiAddr,
+						Keys:      keys,
+					})
+					if err != nil {
+						log.Errorf("client installer is unavailable: %s", err)
+					} else {
+						defer installerManager.Close()
+						go installerManager.Run(ctx)
+						installerServer = installer.NewService(installerManager)
+					}
+				}
+			}
+
 			// Create services.
 			clientService := clients.NewClientService(deviceManager, clientManager, clientJwtManager)
 			userService := users.NewUserService(deviceManager, favoritesManager, groupManager, zoneManager, notificationManager, userManager, inviteManager, clientManager, settingsManager, clientJwtManager, userJwtManager)
@@ -356,6 +392,7 @@ func main() {
 			clientsapi.RegisterUserAuthServiceServer(server, userAuthService)
 			clientsapi.RegisterSystemServiceServer(server, systemService)
 			clientsapi.RegisterHistoryServiceServer(server, historyServer)
+			clientsapi.RegisterClientInstallServiceServer(server, installerServer)
 
 			// Cross-check the authorization policy against what was actually
 			// registered above. Stale entries for removed RPCs are dead data

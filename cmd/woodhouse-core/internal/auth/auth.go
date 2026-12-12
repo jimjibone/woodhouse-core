@@ -31,6 +31,7 @@ var userServicePrefixes = []string{
 	"/woodhouse.api.v2.clients.UserService/",
 	"/woodhouse.api.v2.clients.SystemService/",
 	"/woodhouse.api.v2.clients.HistoryService/",
+	"/woodhouse.api.v2.clients.ClientInstallService/",
 }
 
 func IsUserMethod(method string) bool {
@@ -100,6 +101,18 @@ var roleMap = map[string][]Role{
 	"/woodhouse.api.v2.clients.SystemService/Reboot":           {AdminRole},
 	"/woodhouse.api.v2.clients.SystemService/FactoryReset":     {AdminRole},
 	"/woodhouse.api.v2.clients.SystemService/SetRemoteSupport": {AdminRole},
+
+	// Client installer: admins only. It runs containers on the host.
+	"/woodhouse.api.v2.clients.ClientInstallService/GetEngineStatus": {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/GetCatalogue":    {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/Install":         {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/ConfigureClient": {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/Uninstall":       {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/StartClient":     {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/StopClient":      {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/RestartClient":   {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/ListInstalled":   {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/StreamLogs":      {AdminRole},
 }
 
 func IsUserAuthorised(method string, role Role) bool {

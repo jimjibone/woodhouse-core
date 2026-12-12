@@ -1,0 +1,433 @@
+package installer
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/config"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
+	wcat "github.com/woodhouseio/woodhouse-sign/catalogue"
+	"github.com/woodhouseio/woodhouse-sign/sign"
+)
+
+// --- A fake engine.
+
+type fakeContainer struct {
+	id    string
+	name  string
+	req   engine.CreateRequest
+	state string
+}
+
+type fakeEngine struct {
+	mu         sync.Mutex
+	images     map[string]bool
+	arch       string // Architecture of pulled images.
+	badDigests bool   // Pulled images report no matching digest.
+	pullErr    error
+	containers []*fakeContainer
+	volumes    map[string]map[string]string
+	calls      []string
+	nextID     int
+	logs       []engine.LogLine
+	pingErr    error
+}
+
+func newFakeEngine() *fakeEngine {
+	return &fakeEngine{images: map[string]bool{}, arch: "amd64", volumes: map[string]map[string]string{}}
+}
+
+func (f *fakeEngine) record(format string, args ...any) {
+	f.calls = append(f.calls, fmt.Sprintf(format, args...))
+}
+
+// callsWith returns the recorded calls that start with prefix.
+func (f *fakeEngine) callsWith(prefix string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, prefix) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (f *fakeEngine) clearCalls() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = nil
+}
+
+func (f *fakeEngine) find(id string) *fakeContainer {
+	for _, c := range f.containers {
+		if c.id == id || c.name == id {
+			return c
+		}
+	}
+	return nil
+}
+
+// byClient returns the containers labelled for a client.
+func (f *fakeEngine) byClient(clientID string) []*fakeContainer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []*fakeContainer
+	for _, c := range f.containers {
+		if c.req.Labels[labelClient] == clientID {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// add puts a container straight into the engine.
+func (f *fakeEngine) add(name string, labels map[string]string, state string) *fakeContainer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nextID++
+	c := &fakeContainer{id: fmt.Sprintf("id%d", f.nextID), name: name, req: engine.CreateRequest{Labels: labels}, state: state}
+	f.containers = append(f.containers, c)
+	return c
+}
+
+func (f *fakeEngine) Ping(ctx context.Context) error { return f.pingErr }
+
+func (f *fakeEngine) PullImage(ctx context.Context, ref string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("pull %s", ref)
+	if f.pullErr != nil {
+		return f.pullErr
+	}
+	f.images[ref] = true
+	return nil
+}
+
+func (f *fakeEngine) InspectImage(ctx context.Context, ref string) (engine.ImageInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.images[ref] {
+		return engine.ImageInfo{}, fmt.Errorf("image: %w", engine.ErrNotFound)
+	}
+	digests := []string{ref}
+	if f.badDigests {
+		digests = []string{"example.com/other@sha256:" + strings.Repeat("0", 64)}
+	}
+	return engine.ImageInfo{ID: "img", RepoDigests: digests, Architecture: f.arch}, nil
+}
+
+func (f *fakeEngine) CreateContainer(ctx context.Context, name string, req engine.CreateRequest) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("create %s", name)
+	if f.find(name) != nil {
+		return "", fmt.Errorf("name %s is in use", name)
+	}
+	f.nextID++
+	c := &fakeContainer{id: fmt.Sprintf("id%d", f.nextID), name: name, req: req, state: "created"}
+	f.containers = append(f.containers, c)
+	return c.id, nil
+}
+
+func (f *fakeEngine) StartContainer(ctx context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("start %s", id)
+	c := f.find(id)
+	if c == nil {
+		return engine.ErrNotFound
+	}
+	c.state = "running"
+	return nil
+}
+
+func (f *fakeEngine) StopContainer(ctx context.Context, id string, timeout int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("stop %s", id)
+	c := f.find(id)
+	if c == nil {
+		return engine.ErrNotFound
+	}
+	c.state = "exited"
+	return nil
+}
+
+func (f *fakeEngine) RestartContainer(ctx context.Context, id string, timeout int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("restart %s", id)
+	c := f.find(id)
+	if c == nil {
+		return engine.ErrNotFound
+	}
+	c.state = "running"
+	return nil
+}
+
+func (f *fakeEngine) RemoveContainer(ctx context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("remove %s", id)
+	for i, c := range f.containers {
+		if c.id == id {
+			f.containers = append(f.containers[:i], f.containers[i+1:]...)
+			return nil
+		}
+	}
+	return engine.ErrNotFound
+}
+
+func (f *fakeEngine) InspectContainer(ctx context.Context, id string) (engine.ContainerInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.find(id)
+	if c == nil {
+		return engine.ContainerInfo{}, engine.ErrNotFound
+	}
+	return engine.ContainerInfo{ID: c.id, Name: c.name, Labels: c.req.Labels, Status: c.state, ExitCode: 3, StartedAtMs: 1000, RestartCount: 2}, nil
+}
+
+func matchLabels(have map[string]string, want []string) bool {
+	for _, w := range want {
+		key, value, hasValue := strings.Cut(w, "=")
+		got, ok := have[key]
+		if !ok || (hasValue && got != value) {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *fakeEngine) ListContainers(ctx context.Context, labels []string) ([]engine.ContainerSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []engine.ContainerSummary
+	for _, c := range f.containers {
+		if matchLabels(c.req.Labels, labels) {
+			out = append(out, engine.ContainerSummary{ID: c.id, Names: []string{"/" + c.name}, Labels: c.req.Labels, State: c.state})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeEngine) Logs(ctx context.Context, id string, opts engine.LogOptions, fn func(engine.LogLine) error) error {
+	f.mu.Lock()
+	f.record("logs %s tail=%d follow=%t ts=%t", id, opts.Tail, opts.Follow, opts.Timestamps)
+	lines := append([]engine.LogLine(nil), f.logs...)
+	f.mu.Unlock()
+	for _, l := range lines {
+		if err := fn(l); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (f *fakeEngine) CreateVolume(ctx context.Context, name string, labels map[string]string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("volume-create %s", name)
+	f.volumes[name] = labels
+	return nil
+}
+
+func (f *fakeEngine) RemoveVolume(ctx context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("volume-remove %s", name)
+	if _, ok := f.volumes[name]; !ok {
+		return engine.ErrNotFound
+	}
+	delete(f.volumes, name)
+	return nil
+}
+
+func (f *fakeEngine) ListVolumes(ctx context.Context, labels []string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for name, l := range f.volumes {
+		if matchLabels(l, labels) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// --- The harness: a manager, a fake engine and a catalogue server.
+
+var testNow = time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+
+func digest(c byte) string { return "sha256:" + strings.Repeat(string(c), 64) }
+
+const (
+	exampleID = "woodhouse-example"
+	serialID  = "woodhouse-serial"
+)
+
+const exampleSchema = `{"type":"object","properties":{"count":{"type":"integer","minimum":1},"email":{"type":"string","format":"email"}},"additionalProperties":false}`
+
+func testManifest(id, network, coreAPI string, devices ...wcat.Device) wcat.ClientManifest {
+	return wcat.ClientManifest{
+		ID: id, Name: "Example " + id, Kind: wcat.KindBridge, Description: "A test client",
+		CoreAPI:     coreAPI,
+		Permissions: wcat.Permissions{Network: network, Devices: devices},
+		Config:      []byte(exampleSchema),
+	}
+}
+
+func version(id, v string, digestChar byte, manifest wcat.ClientManifest) wcat.ClientVersion {
+	return wcat.ClientVersion{
+		Version: v, Image: "example.com/woodhouse/" + id + "@" + digest(digestChar),
+		Published: testNow.Add(-time.Hour), Manifest: manifest,
+	}
+}
+
+// testIndex has:
+//
+//	woodhouse-example: 0.9.0 (revoked), 1.0.0, 1.1.0-rc.1, 2.0.0 (needs core API 3)
+//	woodhouse-serial:  1.0.0-rc.1 only, host network, one serial device
+//	woodhouse-wide:    1.0.0 only, "none" network
+func testIndex(serial uint64) *wcat.Index {
+	compatible := ">=2.0 <3"
+	serialManifest := testManifest(serialID, wcat.NetworkHost, compatible, wcat.Device{Kind: wcat.DeviceSerial, Description: "Radio"})
+	return &wcat.Index{
+		Schema: wcat.SchemaVersion, Channel: "beta", Serial: serial,
+		Issued: testNow.Add(-time.Hour), Expires: testNow.Add(24 * time.Hour),
+		Clients: []wcat.Client{
+			{ID: exampleID, Versions: []wcat.ClientVersion{
+				version(exampleID, "0.9.0", 'a', testManifest(exampleID, wcat.NetworkOutbound, compatible)),
+				version(exampleID, "1.0.0", 'b', testManifest(exampleID, wcat.NetworkOutbound, compatible)),
+				version(exampleID, "1.1.0-rc.1", 'c', testManifest(exampleID, wcat.NetworkOutbound, compatible)),
+				version(exampleID, "2.0.0", 'd', testManifest(exampleID, wcat.NetworkOutbound, ">=3")),
+			}},
+			{ID: serialID, Versions: []wcat.ClientVersion{version(serialID, "1.0.0-rc.1", 'e', serialManifest)}},
+			{ID: "woodhouse-wide", Versions: []wcat.ClientVersion{
+				version("woodhouse-wide", "1.0.0", 'f', testManifest("woodhouse-wide", wcat.NetworkNone, compatible)),
+			}},
+		},
+		Revoked: []wcat.Revocation{{Image: "example.com/woodhouse/" + exampleID + "@" + digest('a'), Reason: "test"}},
+	}
+}
+
+type harness struct {
+	t     *testing.T
+	dir   string
+	m     *Manager
+	svc   *Service
+	eng   *fakeEngine
+	info  engine.Info
+	priv  *sign.PrivateKey
+	pub   *sign.PublicKey
+	srv   *httptest.Server
+	cfg   config.InstallerConfig
+	clock *time.Time
+	mu    sync.Mutex
+	body  []byte
+	sig   []byte
+	fail  int // Status served instead of the catalogue, if not zero.
+}
+
+type harnessOption func(*harness)
+
+func withInfo(info engine.Info) harnessOption { return func(h *harness) { h.info = info } }
+
+func newHarness(t *testing.T, opts ...harnessOption) *harness {
+	t.Helper()
+	pubText, privText, err := sign.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &harness{
+		t: t, dir: t.TempDir(), eng: newFakeEngine(),
+		info:  engine.Info{Kind: engine.KindPodman, Version: "5.4.0", Arch: "amd64", Rootless: true, SocketPath: "/run/example.sock"},
+		clock: new(time.Time),
+	}
+	*h.clock = testNow
+	if h.pub, err = sign.ParsePublicKey(pubText); err != nil {
+		t.Fatal(err)
+	}
+	if h.priv, err = sign.ParsePrivateKey(privText); err != nil {
+		t.Fatal(err)
+	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	h.serve(testIndex(1))
+	h.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.fail != 0 {
+			http.Error(w, "nope", h.fail)
+			return
+		}
+		switch r.URL.Path {
+		case "/channels/beta/index.json":
+			w.Write(h.body)
+		case "/channels/beta/index.json.sig":
+			w.Write(h.sig)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(h.srv.Close)
+
+	h.cfg = config.InstallerConfig{
+		Enabled: true, Channel: "beta", CatalogueURL: h.srv.URL + "/channels/{channel}/index.json",
+	}
+	if err := h.cfg.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	h.m = h.newManager()
+	h.svc = NewService(h.m)
+	return h
+}
+
+// newManager makes a manager over the harness's directory, engine and clock,
+// as a restarted core would.
+func (h *harness) newManager() *Manager {
+	h.t.Helper()
+	m, err := New(Options{
+		ConfigDir: h.dir, Config: h.cfg, APIAddr: "localhost:4000", Keys: []*sign.PublicKey{h.pub},
+		Opener: func(ctx context.Context, configured string) (engine.Engine, engine.Info, error) {
+			return h.eng, h.info, nil
+		},
+		Now: func() time.Time { return *h.clock },
+	})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(m.Close)
+	return m
+}
+
+// serve signs idx with the harness key and serves it.
+func (h *harness) serve(idx *wcat.Index) {
+	h.t.Helper()
+	h.serveWith(h.priv, idx)
+}
+
+func (h *harness) serveWith(priv *sign.PrivateKey, idx *wcat.Index) {
+	h.t.Helper()
+	body, sig, err := wcat.SignIndex(priv, idx)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.body, h.sig = body, sig
+	h.mu.Unlock()
+}
+
+func (h *harness) refresh() error { return h.m.cat.Refresh(context.Background()) }
+
+// settle waits for background reconciles.
+func (h *harness) settle() { h.m.wg.Wait() }

@@ -1,0 +1,567 @@
+package installer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	clientsapi "github.com/jimjibone/woodhouse-api/go/v2/clients"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
+	wcat "github.com/woodhouseio/woodhouse-sign/catalogue"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// Service serves clients.ClientInstallService. Authorization (admin only)
+// happens in the gRPC interceptor before calls get here.
+type Service struct {
+	clientsapi.UnimplementedClientInstallServiceServer
+	m *Manager
+}
+
+func NewService(m *Manager) *Service { return &Service{m: m} }
+
+func errNoEngine(msg string) error {
+	if msg == "" {
+		msg = "none found"
+	}
+	return status.Error(codes.FailedPrecondition, "no container engine available: "+msg)
+}
+
+// DisabledService is registered in place of Service when the installer is
+// turned off or could not start. The authorization policy names every
+// ClientInstallService RPC, and the server refuses to start if one is not
+// registered, so the service is always registered.
+type DisabledService struct {
+	clientsapi.UnimplementedClientInstallServiceServer
+}
+
+var errDisabled = status.Error(codes.FailedPrecondition, "the client installer is not available")
+
+func (DisabledService) GetEngineStatus(context.Context, *clientsapi.GetEngineStatusRequest) (*clientsapi.GetEngineStatusResponse, error) {
+	return &clientsapi.GetEngineStatusResponse{Error: errDisabled.Error()}, nil
+}
+
+func (DisabledService) GetCatalogue(context.Context, *clientsapi.GetCatalogueRequest) (*clientsapi.GetCatalogueResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) Install(context.Context, *clientsapi.InstallRequest) (*clientsapi.InstallResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) ConfigureClient(context.Context, *clientsapi.ConfigureClientRequest) (*clientsapi.ConfigureClientResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) Uninstall(context.Context, *clientsapi.UninstallRequest) (*clientsapi.UninstallResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) StartClient(context.Context, *clientsapi.StartClientRequest) (*clientsapi.StartClientResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) StopClient(context.Context, *clientsapi.StopClientRequest) (*clientsapi.StopClientResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) RestartClient(context.Context, *clientsapi.RestartClientRequest) (*clientsapi.RestartClientResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) ListInstalled(context.Context, *clientsapi.ListInstalledRequest) (*clientsapi.ListInstalledResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) StreamLogs(*clientsapi.StreamLogsRequest, clientsapi.ClientInstallService_StreamLogsServer) error {
+	return errDisabled
+}
+
+// fail turns an error into a gRPC status.
+func fail(ctx context.Context, err error) error {
+	if _, ok := status.FromError(err); ok {
+		return err
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return status.FromContextError(ctxErr).Err()
+	}
+	var invalid *errInvalidConfig
+	switch {
+	case errors.As(err, &invalid):
+		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, engine.ErrNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	}
+	return status.Error(codes.Internal, err.Error())
+}
+
+func notInstalled(id string) error {
+	return status.Errorf(codes.NotFound, "client %q is not installed", id)
+}
+
+// --- Engine and catalogue.
+
+func (s *Service) GetEngineStatus(ctx context.Context, _ *clientsapi.GetEngineStatusRequest) (*clientsapi.GetEngineStatusResponse, error) {
+	st := s.m.EngineStatus(ctx)
+	resp := &clientsapi.GetEngineStatusResponse{
+		Version:    st.Info.Version,
+		SocketPath: st.Info.SocketPath,
+		Rootless:   st.Info.Rootless,
+		Available:  st.Available,
+		Error:      st.Error,
+		Warnings:   st.Warnings,
+	}
+	switch st.Info.Kind {
+	case engine.KindPodman:
+		resp.Kind = clientsapi.EngineKind_ENGINE_KIND_PODMAN
+	case engine.KindDocker:
+		resp.Kind = clientsapi.EngineKind_ENGINE_KIND_DOCKER
+	}
+	return resp, nil
+}
+
+// versionCompat reports whether this core serves the version's core_api.
+func versionCompat(v *wcat.ClientVersion) (bool, string) {
+	constraint, err := wcat.ParseConstraint(v.Manifest.CoreAPI)
+	if err != nil {
+		return false, err.Error()
+	}
+	ok, err := constraint.Satisfied(CoreAPIVersion)
+	if err != nil {
+		return false, err.Error()
+	}
+	if !ok {
+		return false, fmt.Sprintf("needs core API %s, this core serves %s", v.Manifest.CoreAPI, CoreAPIVersion)
+	}
+	return true, ""
+}
+
+func permissionsPB(p wcat.Permissions) *clientsapi.ClientPermissions {
+	out := &clientsapi.ClientPermissions{Network: p.Network}
+	for _, d := range p.Devices {
+		out.Devices = append(out.Devices, &clientsapi.DevicePermission{Kind: d.Kind, Description: d.Description})
+	}
+	return out
+}
+
+func (s *Service) GetCatalogue(ctx context.Context, req *clientsapi.GetCatalogueRequest) (*clientsapi.GetCatalogueResponse, error) {
+	if req.GetRefresh() {
+		// The failure is reported in last_error.
+		_ = s.m.cat.Refresh(ctx)
+	}
+	snap := s.m.cat.Snapshot()
+	resp := &clientsapi.GetCatalogueResponse{LastError: snap.LastError}
+	if !snap.FetchedAt.IsZero() {
+		resp.FetchedAtMs = snap.FetchedAt.UnixMilli()
+	}
+	idx := snap.Index
+	if idx == nil {
+		return resp, nil
+	}
+	resp.Channel = idx.Channel
+	resp.Serial = idx.Serial
+	resp.IssuedMs = idx.Issued.UnixMilli()
+	resp.ExpiresMs = idx.Expires.UnixMilli()
+
+	for i := range idx.Clients {
+		entry := &idx.Clients[i]
+		out := &clientsapi.CatalogueClient{Id: entry.ID, Publisher: "official"}
+		if latest := wcat.LatestVersion(entry.Versions, false); latest != nil {
+			out.Name = latest.Manifest.Name
+			out.Kind = latest.Manifest.Kind
+			out.Description = latest.Manifest.Description
+		}
+		if c := s.m.installed(entry.ID); c != nil {
+			out.InstalledVersion = c.Version
+		}
+		for j := range entry.Versions {
+			v := &entry.Versions[j]
+			ok, reason := versionCompat(v)
+			out.Versions = append(out.Versions, &clientsapi.CatalogueVersion{
+				Version:            v.Version,
+				Image:              v.Image,
+				PublishedMs:        v.Published.UnixMilli(),
+				CoreApi:            v.Manifest.CoreAPI,
+				Compatible:         ok,
+				IncompatibleReason: reason,
+				Revoked:            idx.IsRevoked(v.Image),
+				Permissions:        permissionsPB(v.Manifest.Permissions),
+				ConfigSchemaJson:   string(v.Manifest.Config),
+			})
+		}
+		resp.Clients = append(resp.Clients, out)
+	}
+	return resp, nil
+}
+
+// --- Install and change.
+
+// pickVersion chooses the version to install: the one asked for, or the
+// latest stable (else latest) that is compatible and not revoked.
+func pickVersion(idx *wcat.Index, entry *wcat.Client, requested string) (*wcat.ClientVersion, error) {
+	usable := func(v *wcat.ClientVersion) error {
+		if idx.IsRevoked(v.Image) {
+			return status.Errorf(codes.FailedPrecondition, "%s %s is revoked", entry.ID, v.Version)
+		}
+		if ok, reason := versionCompat(v); !ok {
+			return status.Errorf(codes.FailedPrecondition, "%s %s is not compatible: %s", entry.ID, v.Version, reason)
+		}
+		return nil
+	}
+	if requested != "" {
+		for i := range entry.Versions {
+			if entry.Versions[i].Version == requested {
+				if err := usable(&entry.Versions[i]); err != nil {
+					return nil, err
+				}
+				return &entry.Versions[i], nil
+			}
+		}
+		return nil, status.Errorf(codes.NotFound, "%s has no version %s", entry.ID, requested)
+	}
+	var candidates []wcat.ClientVersion
+	for i := range entry.Versions {
+		if usable(&entry.Versions[i]) == nil {
+			candidates = append(candidates, entry.Versions[i])
+		}
+	}
+	best := wcat.LatestVersion(candidates, true)
+	if best == nil {
+		best = wcat.LatestVersion(candidates, false)
+	}
+	if best == nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "%s has no compatible version that is not revoked", entry.ID)
+	}
+	return best, nil
+}
+
+func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (*clientsapi.InstallResponse, error) {
+	m := s.m
+	id := req.GetClientId()
+	if id == "" {
+		return nil, status.Error(codes.InvalidArgument, "client_id is required")
+	}
+	if !req.GetAcceptPermissions() {
+		return nil, status.Error(codes.InvalidArgument, "accept_permissions must be true")
+	}
+	if _, _, err := m.requireEngine(ctx); err != nil {
+		return nil, err
+	}
+	snap := m.cat.Snapshot()
+	if snap.Index == nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "no catalogue available: %s", snap.LastError)
+	}
+	if snap.Expired {
+		return nil, status.Errorf(codes.FailedPrecondition, "the catalogue has expired and clients cannot be installed from it: %s", snap.LastError)
+	}
+	entry := snap.Index.Find(id)
+	if entry == nil {
+		return nil, status.Errorf(codes.NotFound, "client %q is not in the catalogue", id)
+	}
+	if m.installed(id) != nil {
+		return nil, status.Errorf(codes.AlreadyExists, "client %q is already installed", id)
+	}
+	version, err := pickVersion(snap.Index, entry, req.GetVersion())
+	if err != nil {
+		return nil, err
+	}
+	configJSON, err := validateConfig(&version.Manifest, req.GetConfigJson())
+	if err != nil {
+		return nil, fail(ctx, err)
+	}
+	devices, err := resolveDevices(&version.Manifest, req.GetDevicePaths())
+	if err != nil {
+		return nil, fail(ctx, err)
+	}
+
+	now := m.now()
+	c := &InstalledState{
+		ClientID:       id,
+		Name:           version.Manifest.Name,
+		Kind:           version.Manifest.Kind,
+		Version:        version.Version,
+		Image:          version.Image,
+		Manifest:       version.Manifest,
+		ConfigJSON:     configJSON,
+		DevicePaths:    devices,
+		DesiredRunning: true,
+		InstalledAt:    now,
+		UpdatedAt:      now,
+	}
+	m.mu.Lock()
+	if _, exists := m.state.Clients[id]; exists {
+		m.mu.Unlock()
+		return nil, status.Errorf(codes.AlreadyExists, "client %q is already installed", id)
+	}
+	m.state.Clients[id] = c
+	if err := m.saveLocked(); err != nil {
+		delete(m.state.Clients, id)
+		m.mu.Unlock()
+		return nil, status.Errorf(codes.Internal, "save state: %s", err)
+	}
+	m.statusLocked(id).pulling = true
+	m.statusLocked(id).err = ""
+	m.mu.Unlock()
+
+	m.reconcileAsync(id)
+	return &clientsapi.InstallResponse{Client: m.view(ctx, c.clone())}, nil
+}
+
+func (s *Service) ConfigureClient(ctx context.Context, req *clientsapi.ConfigureClientRequest) (*clientsapi.ConfigureClientResponse, error) {
+	m := s.m
+	id := req.GetClientId()
+	c := m.installed(id)
+	if c == nil {
+		return nil, notInstalled(id)
+	}
+	if _, _, err := m.requireEngine(ctx); err != nil {
+		return nil, err
+	}
+	configJSON, err := validateConfig(&c.Manifest, req.GetConfigJson())
+	if err != nil {
+		return nil, fail(ctx, err)
+	}
+	devices, err := resolveDevices(&c.Manifest, req.GetDevicePaths())
+	if err != nil {
+		return nil, fail(ctx, err)
+	}
+
+	updated, err := m.update(id, func(c *InstalledState) {
+		c.ConfigJSON = configJSON
+		c.DevicePaths = devices
+	})
+	if err != nil {
+		return nil, fail(ctx, err)
+	}
+	m.reconcileAsync(id)
+	return &clientsapi.ConfigureClientResponse{Client: m.view(ctx, updated)}, nil
+}
+
+// update changes an installed client and saves the state. It returns the
+// updated copy, or NotFound.
+func (m *Manager) update(id string, change func(*InstalledState)) (*InstalledState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.state.Clients[id]
+	if !ok {
+		return nil, notInstalled(id)
+	}
+	before := c.clone()
+	change(c)
+	c.UpdatedAt = m.now()
+	if err := m.saveLocked(); err != nil {
+		m.state.Clients[id] = before
+		return nil, status.Errorf(codes.Internal, "save state: %s", err)
+	}
+	return c.clone(), nil
+}
+
+func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallRequest) (*clientsapi.UninstallResponse, error) {
+	m := s.m
+	id := req.GetClientId()
+	if m.installed(id) == nil {
+		return nil, notInstalled(id)
+	}
+	eng, _, err := m.requireEngine(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	m.reconcileMu.Lock()
+	defer m.reconcileMu.Unlock()
+
+	list, err := m.clientContainers(ctx, eng, id)
+	if err != nil {
+		return nil, fail(ctx, err)
+	}
+	for _, it := range list {
+		if err := removeContainer(ctx, eng, it.ID); err != nil {
+			return nil, fail(ctx, err)
+		}
+	}
+	if !req.GetKeepData() {
+		if err := eng.RemoveVolume(ctx, volumeName(m.instanceID, id)); err != nil && !errors.Is(err, engine.ErrNotFound) {
+			return nil, fail(ctx, fmt.Errorf("remove volume: %w", err))
+		}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.state.Clients, id)
+	delete(m.status, id)
+	if err := m.saveLocked(); err != nil {
+		return nil, status.Errorf(codes.Internal, "save state: %s", err)
+	}
+	return &clientsapi.UninstallResponse{}, nil
+}
+
+// setRunning records whether the client should run and acts on it. With
+// restart, a running client is restarted.
+func (s *Service) setRunning(ctx context.Context, id string, running, restart bool) (*clientsapi.InstalledClient, error) {
+	m := s.m
+	if m.installed(id) == nil {
+		return nil, notInstalled(id)
+	}
+	if _, _, err := m.requireEngine(ctx); err != nil {
+		return nil, err
+	}
+	c, err := m.update(id, func(c *InstalledState) { c.DesiredRunning = running })
+	if err != nil {
+		return nil, fail(ctx, err)
+	}
+	if err := m.reconcileOne(ctx, id, restart); err != nil {
+		return nil, fail(ctx, err)
+	}
+	return m.view(ctx, c), nil
+}
+
+func (s *Service) StartClient(ctx context.Context, req *clientsapi.StartClientRequest) (*clientsapi.StartClientResponse, error) {
+	c, err := s.setRunning(ctx, req.GetClientId(), true, false)
+	if err != nil {
+		return nil, err
+	}
+	return &clientsapi.StartClientResponse{Client: c}, nil
+}
+
+func (s *Service) StopClient(ctx context.Context, req *clientsapi.StopClientRequest) (*clientsapi.StopClientResponse, error) {
+	c, err := s.setRunning(ctx, req.GetClientId(), false, false)
+	if err != nil {
+		return nil, err
+	}
+	return &clientsapi.StopClientResponse{Client: c}, nil
+}
+
+func (s *Service) RestartClient(ctx context.Context, req *clientsapi.RestartClientRequest) (*clientsapi.RestartClientResponse, error) {
+	c, err := s.setRunning(ctx, req.GetClientId(), true, true)
+	if err != nil {
+		return nil, err
+	}
+	return &clientsapi.RestartClientResponse{Client: c}, nil
+}
+
+// --- Listing and logs.
+
+func (s *Service) ListInstalled(ctx context.Context, _ *clientsapi.ListInstalledRequest) (*clientsapi.ListInstalledResponse, error) {
+	want := s.m.desired()
+	ids := make([]string, 0, len(want))
+	for id := range want {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	resp := &clientsapi.ListInstalledResponse{}
+	for _, id := range ids {
+		resp.Clients = append(resp.Clients, s.m.view(ctx, want[id]))
+	}
+	return resp, nil
+}
+
+// view is the client as reported over the API, with its live container.
+func (m *Manager) view(ctx context.Context, c *InstalledState) *clientsapi.InstalledClient {
+	return &clientsapi.InstalledClient{
+		ClientId:       c.ClientID,
+		Name:           c.Name,
+		Kind:           c.Kind,
+		Version:        c.Version,
+		Image:          c.Image,
+		ConfigJson:     c.ConfigJSON,
+		DevicePaths:    c.DevicePaths,
+		Permissions:    permissionsPB(c.Manifest.Permissions),
+		DesiredRunning: c.DesiredRunning,
+		InstalledAtMs:  c.InstalledAt.UnixMilli(),
+		UpdatedAtMs:    c.UpdatedAt.UnixMilli(),
+		State:          m.containerState(ctx, c.ClientID),
+	}
+}
+
+func (m *Manager) containerState(ctx context.Context, id string) *clientsapi.ContainerState {
+	st := m.statusOf(id)
+	out := &clientsapi.ContainerState{Error: st.err}
+	if st.pulling {
+		out.Status = clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING
+		return out
+	}
+	eng, _, msg := m.engine()
+	if eng == nil {
+		out.Status = clientsapi.ContainerStatus_CONTAINER_STATUS_MISSING
+		if out.Error == "" {
+			out.Error = "no container engine available: " + msg
+		}
+		return out
+	}
+	list, err := m.clientContainers(ctx, eng, id)
+	if err == nil && len(list) > 0 {
+		var info engine.ContainerInfo
+		if info, err = eng.InspectContainer(ctx, list[0].ID); err == nil {
+			out.Status = mapStatus(info.Status)
+			out.ContainerId = info.ID
+			out.StartedAtMs = info.StartedAtMs
+			out.FinishedAtMs = info.FinishedAtMs
+			out.ExitCode = int32(info.ExitCode)
+			out.RestartCount = int32(info.RestartCount)
+			return out
+		}
+	}
+	if err != nil {
+		out.Status = clientsapi.ContainerStatus_CONTAINER_STATUS_ERROR
+		if out.Error == "" {
+			out.Error = err.Error()
+		}
+		return out
+	}
+	out.Status = clientsapi.ContainerStatus_CONTAINER_STATUS_MISSING
+	return out
+}
+
+func mapStatus(state string) clientsapi.ContainerStatus {
+	switch strings.ToLower(state) {
+	case "created", "configured", "initialized":
+		return clientsapi.ContainerStatus_CONTAINER_STATUS_CREATED
+	case "running":
+		return clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING
+	case "restarting":
+		return clientsapi.ContainerStatus_CONTAINER_STATUS_RESTARTING
+	case "exited", "stopped":
+		return clientsapi.ContainerStatus_CONTAINER_STATUS_EXITED
+	}
+	// Dead, removing, paused and anything unknown.
+	return clientsapi.ContainerStatus_CONTAINER_STATUS_ERROR
+}
+
+func (s *Service) StreamLogs(req *clientsapi.StreamLogsRequest, stream clientsapi.ClientInstallService_StreamLogsServer) error {
+	ctx := stream.Context()
+	m := s.m
+	id := req.GetClientId()
+	if m.installed(id) == nil {
+		return notInstalled(id)
+	}
+	eng, _, err := m.requireEngine(ctx)
+	if err != nil {
+		return err
+	}
+	list, err := m.clientContainers(ctx, eng, id)
+	if err != nil {
+		return fail(ctx, err)
+	}
+	if len(list) == 0 {
+		return status.Errorf(codes.FailedPrecondition, "client %q has no container yet", id)
+	}
+	tail := int(req.GetTail())
+	if tail <= 0 {
+		tail = 100
+	}
+	opts := engine.LogOptions{Tail: tail, Follow: req.GetFollow(), Timestamps: req.GetTimestamps()}
+	err = eng.Logs(ctx, list[0].ID, opts, func(l engine.LogLine) error {
+		out := &clientsapi.LogLine{Stream: clientsapi.LogStream_LOG_STREAM_STDOUT, TimeMs: l.TimeMs, Line: l.Line}
+		if l.Stderr {
+			out.Stream = clientsapi.LogStream_LOG_STREAM_STDERR
+		}
+		return stream.Send(out)
+	})
+	if err != nil {
+		return fail(ctx, err)
+	}
+	return nil
+}

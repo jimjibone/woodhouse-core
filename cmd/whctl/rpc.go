@@ -38,13 +38,14 @@ const (
 )
 
 // methodAccess mirrors core's auth policy (cmd/woodhouse-core/internal/auth):
-// the auth services need no session, UserService, SystemService and
-// HistoryService need a user, and everything else needs a paired client.
+// the auth services need no session, UserService, SystemService,
+// HistoryService and ClientInstallService need a user, and everything else
+// needs a paired client.
 func methodAccess(md protoreflect.MethodDescriptor) Access {
 	switch md.Parent().Name() {
 	case "UserAuthService", "AuthService":
 		return AccessNone
-	case "UserService", "SystemService", "HistoryService":
+	case "UserService", "SystemService", "HistoryService", "ClientInstallService":
 		return AccessUser
 	}
 	return AccessClient

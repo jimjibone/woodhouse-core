@@ -1,0 +1,430 @@
+package installer
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	clientsapi "github.com/jimjibone/woodhouse-api/go/v2/clients"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
+	"google.golang.org/grpc/codes"
+)
+
+var bg = context.Background()
+
+// ready makes a harness with the catalogue loaded.
+func ready(t *testing.T, opts ...harnessOption) *harness {
+	t.Helper()
+	h := newHarness(t, opts...)
+	if err := h.refresh(); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func (h *harness) install(req *clientsapi.InstallRequest) *clientsapi.InstalledClient {
+	h.t.Helper()
+	req.AcceptPermissions = true
+	resp, err := h.svc.Install(bg, req)
+	if err != nil {
+		h.t.Fatalf("Install: %s", err)
+	}
+	h.settle()
+	return resp.Client
+}
+
+func (h *harness) list() map[string]*clientsapi.InstalledClient {
+	h.t.Helper()
+	resp, err := h.svc.ListInstalled(bg, &clientsapi.ListInstalledRequest{})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	out := map[string]*clientsapi.InstalledClient{}
+	for _, c := range resp.Clients {
+		out[c.ClientId] = c
+	}
+	return out
+}
+
+func TestInstallRefusals(t *testing.T) {
+	h := ready(t)
+	device := filepath.Join(t.TempDir(), "ttyUSB0")
+	os.WriteFile(device, nil, 0o600)
+
+	tests := []struct {
+		name string
+		req  *clientsapi.InstallRequest
+		code codes.Code
+	}{
+		{"permissions not accepted", &clientsapi.InstallRequest{ClientId: exampleID}, codes.InvalidArgument},
+		{"no client id", &clientsapi.InstallRequest{AcceptPermissions: true}, codes.InvalidArgument},
+		{"unknown client", &clientsapi.InstallRequest{ClientId: "woodhouse-nope", AcceptPermissions: true}, codes.NotFound},
+		{"unknown version", &clientsapi.InstallRequest{ClientId: exampleID, Version: "9.9.9", AcceptPermissions: true}, codes.NotFound},
+		{"revoked version", &clientsapi.InstallRequest{ClientId: exampleID, Version: "0.9.0", AcceptPermissions: true}, codes.FailedPrecondition},
+		{"incompatible version", &clientsapi.InstallRequest{ClientId: exampleID, Version: "2.0.0", AcceptPermissions: true}, codes.FailedPrecondition},
+		{"config not matching the schema", &clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: `{"count":0}`, AcceptPermissions: true}, codes.InvalidArgument},
+		{"unknown config key", &clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: `{"nope":1}`, AcceptPermissions: true}, codes.InvalidArgument},
+		{"format is asserted", &clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: `{"email":"not an address"}`, AcceptPermissions: true}, codes.InvalidArgument},
+		{"config not json", &clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: `{`, AcceptPermissions: true}, codes.InvalidArgument},
+		{"config not an object", &clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: `[1]`, AcceptPermissions: true}, codes.InvalidArgument},
+		{"too many device paths", &clientsapi.InstallRequest{ClientId: exampleID, DevicePaths: []string{device}, AcceptPermissions: true}, codes.InvalidArgument},
+		{"missing device path", &clientsapi.InstallRequest{ClientId: serialID, AcceptPermissions: true}, codes.InvalidArgument},
+		{"device does not exist", &clientsapi.InstallRequest{ClientId: serialID, DevicePaths: []string{device + "-gone"}, AcceptPermissions: true}, codes.InvalidArgument},
+		{"relative device", &clientsapi.InstallRequest{ClientId: serialID, DevicePaths: []string{"ttyUSB0"}, AcceptPermissions: true}, codes.InvalidArgument},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := h.svc.Install(bg, test.req)
+			wantCode(t, err, test.code)
+		})
+	}
+	if got := len(h.list()); got != 0 {
+		t.Errorf("%d clients installed by refused requests", got)
+	}
+	if calls := h.eng.callsWith("create"); len(calls) != 0 {
+		t.Errorf("containers created: %v", calls)
+	}
+}
+
+func TestInstallVersionSelection(t *testing.T) {
+	h := ready(t)
+
+	// Latest stable that is compatible and not revoked: 1.0.0, not the
+	// newer rc and not the incompatible 2.0.0.
+	c := h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	if c.Version != "1.0.0" || !strings.HasSuffix(c.Image, "@"+digest('b')) {
+		t.Errorf("default version = %s (%s)", c.Version, c.Image)
+	}
+
+	// A client with only a prerelease gets it.
+	device := filepath.Join(t.TempDir(), "ttyUSB0")
+	os.WriteFile(device, nil, 0o600)
+	c = h.install(&clientsapi.InstallRequest{ClientId: serialID, DevicePaths: []string{device}})
+	if c.Version != "1.0.0-rc.1" {
+		t.Errorf("prerelease-only version = %s", c.Version)
+	}
+
+	// An explicit prerelease is allowed.
+	h2 := ready(t)
+	c = h2.install(&clientsapi.InstallRequest{ClientId: exampleID, Version: "1.1.0-rc.1"})
+	if c.Version != "1.1.0-rc.1" {
+		t.Errorf("explicit version = %s", c.Version)
+	}
+}
+
+func TestInstallAlreadyInstalledAndEmptyConfig(t *testing.T) {
+	h := ready(t)
+	c := h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	if c.ConfigJson != "{}" || !c.DesiredRunning || c.Name == "" || c.Kind != "bridge" {
+		t.Errorf("installed = %+v", c)
+	}
+	_, err := h.svc.Install(bg, &clientsapi.InstallRequest{ClientId: exampleID, AcceptPermissions: true})
+	wantCode(t, err, codes.AlreadyExists)
+
+	cat, _ := h.svc.GetCatalogue(bg, &clientsapi.GetCatalogueRequest{})
+	for _, cc := range cat.Clients {
+		want := ""
+		if cc.Id == exampleID {
+			want = "1.0.0"
+		}
+		if cc.InstalledVersion != want {
+			t.Errorf("%s installed_version = %q, want %q", cc.Id, cc.InstalledVersion, want)
+		}
+	}
+}
+
+func TestInstallStatusWhilePulling(t *testing.T) {
+	h := ready(t)
+	if _, err := h.svc.Install(bg, &clientsapi.InstallRequest{ClientId: exampleID, AcceptPermissions: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if got := h.list()[exampleID].State.Status; got != clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING {
+		t.Errorf("status after install = %s", got)
+	}
+
+	h.m.setPulling(exampleID, true)
+	if got := h.list()[exampleID].State.Status; got != clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING {
+		t.Errorf("status while pulling = %s", got)
+	}
+}
+
+func createBody(t *testing.T, h *harness, clientID string) engine.CreateRequest {
+	t.Helper()
+	cs := h.eng.byClient(clientID)
+	if len(cs) != 1 {
+		t.Fatalf("%d containers for %s", len(cs), clientID)
+	}
+	return cs[0].req
+}
+
+func TestCreateBodyPodman(t *testing.T) {
+	h := ready(t)
+	device := filepath.Join(t.TempDir(), "ttyUSB0")
+	os.WriteFile(device, nil, 0o600)
+	link := filepath.Join(t.TempDir(), "by-id")
+	if err := os.Symlink(device, link); err != nil {
+		t.Fatal(err)
+	}
+	resolved, _ := filepath.EvalSymlinks(device)
+
+	c := h.install(&clientsapi.InstallRequest{ClientId: serialID, ConfigJson: "{ \"count\": 2 }", DevicePaths: []string{link}})
+	if len(c.DevicePaths) != 1 || c.DevicePaths[0] != resolved {
+		t.Errorf("device paths = %v, want the resolved %s", c.DevicePaths, resolved)
+	}
+	req := createBody(t, h, serialID)
+	hc := req.HostConfig
+
+	if req.Image != "example.com/woodhouse/"+serialID+"@"+digest('e') {
+		t.Errorf("image = %s", req.Image)
+	}
+	if req.User != "65532:65532" || !hc.ReadonlyRootfs || hc.Tmpfs["/tmp"] != "rw,noexec,nosuid,size=16m" {
+		t.Errorf("sandbox: user %q ro %t tmpfs %v", req.User, hc.ReadonlyRootfs, hc.Tmpfs)
+	}
+	if len(hc.CapDrop) != 1 || hc.CapDrop[0] != "ALL" || len(hc.SecurityOpt) != 1 || hc.SecurityOpt[0] != "no-new-privileges" {
+		t.Errorf("caps %v sec %v", hc.CapDrop, hc.SecurityOpt)
+	}
+	if hc.Memory != 256<<20 || hc.PidsLimit != 128 || hc.RestartPolicy.Name != "unless-stopped" {
+		t.Errorf("limits: %d %d %q", hc.Memory, hc.PidsLimit, hc.RestartPolicy.Name)
+	}
+	vol := volumeName(h.m.instanceID, serialID)
+	if len(hc.Mounts) != 1 || hc.Mounts[0] != (engine.Mount{Type: "volume", Source: vol, Target: "/data"}) {
+		t.Errorf("mounts = %+v", hc.Mounts)
+	}
+	if _, ok := h.eng.volumes[vol]; !ok || h.eng.volumes[vol][labelInstance] != h.m.instanceID {
+		t.Errorf("volume %s labels = %v", vol, h.eng.volumes[vol])
+	}
+
+	// Host network: core is on localhost.
+	if hc.NetworkMode != "host" || len(hc.ExtraHosts) != 0 {
+		t.Errorf("network %q extra hosts %v", hc.NetworkMode, hc.ExtraHosts)
+	}
+	wantEnv := []string{
+		"WOODHOUSE_CLIENT_ID=" + serialID,
+		"WOODHOUSE_CORE_ADDR=localhost:4000",
+		`WOODHOUSE_CLIENT_CONFIG={"count":2}`,
+	}
+	if strings.Join(req.Env, "|") != strings.Join(wantEnv, "|") {
+		t.Errorf("env = %v", req.Env)
+	}
+
+	// Podman devices: keep groups by annotation, no GroupAdd.
+	if len(hc.Devices) != 1 || hc.Devices[0] != (engine.DeviceMapping{PathOnHost: resolved, PathInContainer: resolved, CgroupPermissions: "rwm"}) {
+		t.Errorf("devices = %+v", hc.Devices)
+	}
+	if len(hc.GroupAdd) != 0 || hc.Annotations["run.oci.keep_original_groups"] != "1" {
+		t.Errorf("group add %v annotations %v", hc.GroupAdd, hc.Annotations)
+	}
+	if hc.LogConfig.Type != "k8s-file" || hc.LogConfig.Config["max-size"] != "10m" {
+		t.Errorf("log config = %+v", hc.LogConfig)
+	}
+
+	wantLabels := map[string]string{
+		labelInstance: h.m.instanceID, labelClient: serialID, labelImage: req.Image,
+		labelConfigHash: configHash(`{"count":2}`, []string{resolved}), labelRole: "client",
+	}
+	if len(req.Labels) != len(wantLabels) {
+		t.Errorf("labels = %v", req.Labels)
+	}
+	for k, v := range wantLabels {
+		if req.Labels[k] != v {
+			t.Errorf("label %s = %q, want %q", k, req.Labels[k], v)
+		}
+	}
+	for k := range req.Labels {
+		if !strings.HasPrefix(k, "io.woodhouse.installer.") {
+			t.Errorf("label %s is outside the installer prefix", k)
+		}
+	}
+	if got := h.eng.byClient(serialID)[0].name; got != "wh-"+h.m.instanceID[:8]+"-"+serialID {
+		t.Errorf("container name = %s", got)
+	}
+	if got := h.eng.byClient(serialID)[0].state; got != "running" {
+		t.Errorf("state = %s", got)
+	}
+}
+
+func TestCreateBodyDocker(t *testing.T) {
+	h := ready(t, withInfo(engine.Info{Kind: engine.KindDocker, Version: "29.0.0", Arch: "amd64", Rootless: true}))
+	device := filepath.Join(t.TempDir(), "ttyUSB0")
+	os.WriteFile(device, nil, 0o600)
+
+	h.install(&clientsapi.InstallRequest{ClientId: serialID, DevicePaths: []string{device}})
+	hc := createBody(t, h, serialID).HostConfig
+	st, err := os.Stat(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGID := strconv.FormatUint(uint64(statGID(t, st)), 10)
+	if len(hc.GroupAdd) != 1 || hc.GroupAdd[0] != wantGID {
+		t.Errorf("group add = %v, want [%s]", hc.GroupAdd, wantGID)
+	}
+	if hc.Annotations != nil {
+		t.Errorf("annotations on docker: %v", hc.Annotations)
+	}
+	if hc.LogConfig.Type != "json-file" || hc.LogConfig.Config["max-size"] != "10m" || hc.LogConfig.Config["max-file"] != "3" {
+		t.Errorf("log config = %+v", hc.LogConfig)
+	}
+
+	// Default network on Docker: host-gateway alias.
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	req := createBody(t, h, exampleID)
+	if req.HostConfig.NetworkMode != "" || len(req.HostConfig.ExtraHosts) != 1 || req.HostConfig.ExtraHosts[0] != "host.docker.internal:host-gateway" {
+		t.Errorf("network %q extra hosts %v", req.HostConfig.NetworkMode, req.HostConfig.ExtraHosts)
+	}
+	if req.Env[1] != "WOODHOUSE_CORE_ADDR=host.docker.internal:4000" || req.Env[2] != "WOODHOUSE_CLIENT_CONFIG={}" {
+		t.Errorf("env = %v", req.Env)
+	}
+}
+
+func TestCreateBodyNetworks(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	h.install(&clientsapi.InstallRequest{ClientId: "woodhouse-wide"})
+	for _, id := range []string{exampleID, "woodhouse-wide"} {
+		req := createBody(t, h, id)
+		if req.HostConfig.NetworkMode != "" || len(req.HostConfig.ExtraHosts) != 0 {
+			t.Errorf("%s: network %q extra hosts %v", id, req.HostConfig.NetworkMode, req.HostConfig.ExtraHosts)
+		}
+		if req.Env[1] != "WOODHOUSE_CORE_ADDR=host.containers.internal:4000" {
+			t.Errorf("%s: env = %v", id, req.Env)
+		}
+		if len(req.HostConfig.Devices) != 0 || req.HostConfig.Annotations != nil {
+			t.Errorf("%s: devices %v annotations %v", id, req.HostConfig.Devices, req.HostConfig.Annotations)
+		}
+	}
+}
+
+func TestImageChecks(t *testing.T) {
+	t.Run("pull failure", func(t *testing.T) {
+		h := ready(t)
+		h.eng.pullErr = context.DeadlineExceeded
+		h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+		c := h.list()[exampleID]
+		if c.State.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_MISSING || !strings.Contains(c.State.Error, "deadline") {
+			t.Errorf("state = %+v", c.State)
+		}
+	})
+	t.Run("digest mismatch", func(t *testing.T) {
+		h := ready(t)
+		h.eng.badDigests = true
+		h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+		if c := h.list()[exampleID]; !strings.Contains(c.State.Error, "pinned digest") || len(h.eng.containers) != 0 {
+			t.Errorf("state = %+v, %d containers", c.State, len(h.eng.containers))
+		}
+	})
+	t.Run("architecture mismatch", func(t *testing.T) {
+		h := ready(t)
+		h.eng.arch = "arm64"
+		h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+		if c := h.list()[exampleID]; !strings.Contains(c.State.Error, "arm64") || len(h.eng.containers) != 0 {
+			t.Errorf("state = %+v, %d containers", c.State, len(h.eng.containers))
+		}
+	})
+	t.Run("present image is not pulled again", func(t *testing.T) {
+		h := ready(t)
+		h.eng.images["example.com/woodhouse/"+exampleID+"@"+digest('b')] = true
+		h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+		if pulls := h.eng.callsWith("pull"); len(pulls) != 0 {
+			t.Errorf("pulls = %v", pulls)
+		}
+	})
+}
+
+func TestEngineUnavailable(t *testing.T) {
+	h := ready(t)
+	available := false
+	h.m.opener = func(ctx context.Context, configured string) (engine.Engine, engine.Info, error) {
+		if !available {
+			return nil, engine.Info{}, context.DeadlineExceeded
+		}
+		return h.eng, h.info, nil
+	}
+
+	st, err := h.svc.GetEngineStatus(bg, &clientsapi.GetEngineStatusRequest{})
+	if err != nil || st.Available || st.Error == "" {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+	// The catalogue still works.
+	if cat, err := h.svc.GetCatalogue(bg, &clientsapi.GetCatalogueRequest{}); err != nil || len(cat.Clients) == 0 {
+		t.Errorf("GetCatalogue = %+v, %v", cat, err)
+	}
+	_, err = h.svc.Install(bg, &clientsapi.InstallRequest{ClientId: exampleID, AcceptPermissions: true})
+	wantCode(t, err, codes.FailedPrecondition)
+	_, err = h.svc.StartClient(bg, &clientsapi.StartClientRequest{ClientId: exampleID})
+	wantCode(t, err, codes.NotFound)
+
+	// Detection is retried on the next reconcile.
+	available = true
+	h.m.ReconcileAll(bg)
+	st, _ = h.svc.GetEngineStatus(bg, &clientsapi.GetEngineStatusRequest{})
+	if !st.Available || st.Kind != clientsapi.EngineKind_ENGINE_KIND_PODMAN || !st.Rootless || st.Version != "5.4.0" || st.SocketPath != "/run/example.sock" || len(st.Warnings) != 0 {
+		t.Errorf("status = %+v", st)
+	}
+}
+
+func TestEngineWarnings(t *testing.T) {
+	h := newHarness(t, withInfo(engine.Info{Kind: engine.KindDocker, Version: "29.0.0", Arch: "amd64", Rootless: false}))
+	st, _ := h.svc.GetEngineStatus(bg, &clientsapi.GetEngineStatusRequest{})
+	if st.Kind != clientsapi.EngineKind_ENGINE_KIND_DOCKER || len(st.Warnings) != 1 || !strings.Contains(st.Warnings[0], "root") {
+		t.Errorf("status = %+v", st)
+	}
+	h = newHarness(t, withInfo(engine.Info{Kind: engine.KindDocker, Version: "29.0.0", Arch: "amd64", Rootless: true}))
+	if st, _ := h.svc.GetEngineStatus(bg, &clientsapi.GetEngineStatusRequest{}); len(st.Warnings) != 0 {
+		t.Errorf("rootless docker warned: %v", st.Warnings)
+	}
+}
+
+func TestCandidateSockets(t *testing.T) {
+	got := candidateSockets("", "/run/user/1000", 1000)
+	want := []string{"/run/user/1000/podman/podman.sock", "/run/user/1000/podman/podman.sock", "/var/run/docker.sock"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("candidates = %v", got)
+	}
+	if got := candidateSockets("", "", 1000); len(got) != 2 || got[0] != "/run/user/1000/podman/podman.sock" {
+		t.Errorf("no xdg: %v", got)
+	}
+	if got := candidateSockets("/x.sock", "/run/user/1000", 1000); len(got) != 1 || got[0] != "/x.sock" {
+		t.Errorf("configured: %v", got)
+	}
+}
+
+func TestCoreAddress(t *testing.T) {
+	tests := []struct {
+		network string
+		kind    engine.Kind
+		addr    string
+		hosts   int
+	}{
+		{"host", engine.KindPodman, "localhost:4000", 0},
+		{"host", engine.KindDocker, "localhost:4000", 0},
+		{"outbound", engine.KindPodman, "host.containers.internal:4000", 0},
+		{"outbound", engine.KindDocker, "host.docker.internal:4000", 1},
+		{"none", engine.KindDocker, "host.docker.internal:4000", 1},
+	}
+	for _, test := range tests {
+		addr, hosts := coreAddress(test.network, test.kind, "4000")
+		if addr != test.addr || len(hosts) != test.hosts {
+			t.Errorf("coreAddress(%s, %s) = %s, %v", test.network, test.kind, addr, hosts)
+		}
+	}
+	for in, want := range map[string]string{"localhost:4000": "4000", "[::]:5000": "5000", ":6000": "6000"} {
+		if got := corePort(in); got != want {
+			t.Errorf("corePort(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestConfigHashIgnoresFormatting(t *testing.T) {
+	a := configHash(`{"b": 1, "a": [1, 2]}`, []string{"/dev/x"})
+	b := configHash("{\"a\":[1,2],\n\"b\":1}", []string{"/dev/x"})
+	if a != b {
+		t.Error("equal configs hash differently")
+	}
+	if a == configHash(`{"b":1,"a":[1,2]}`, []string{"/dev/y"}) || a == configHash(`{"b":2,"a":[1,2]}`, []string{"/dev/x"}) {
+		t.Error("different configs hash equally")
+	}
+}

@@ -1,0 +1,565 @@
+// Package installer installs official woodhouse clients (bridges and
+// reactors) as sandboxed containers, using rootless podman or Docker, from an
+// ML-DSA signed catalogue. The Manager keeps a desired state on disk and
+// reconciles the engine's containers towards it; Service is the gRPC front.
+package installer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/jimjibone/log"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/config"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
+	"github.com/woodhouseio/woodhouse-sign/sign"
+)
+
+// CoreAPIVersion is the client API version this core serves, matched against
+// each client's core_api constraint. Bump it with the client API.
+const CoreAPIVersion = "2.0.0"
+
+// stopTimeout is how long a container gets to stop before it is killed.
+const stopTimeoutSeconds = 10
+
+// Opener connects to a container engine. configured is the socket the admin
+// set, or empty to look for one.
+type Opener func(ctx context.Context, configured string) (engine.Engine, engine.Info, error)
+
+// Options configure a Manager.
+type Options struct {
+	// ConfigDir is core's config directory; the installer keeps its files
+	// in the installer directory inside it.
+	ConfigDir string
+	Config    config.InstallerConfig
+	// APIAddr is core's API listen address, for the port containers dial.
+	APIAddr string
+	// Keys are the trusted catalogue keys.
+	Keys   []*sign.PublicKey
+	Opener Opener
+	HTTP   *http.Client
+	Now    func() time.Time
+}
+
+// Manager holds the desired state and reconciles containers to it.
+type Manager struct {
+	cfg         config.InstallerConfig
+	instanceID  string
+	apiPort     string
+	memoryLimit int64
+	pidsLimit   int64
+	statePath   string
+	opener      Opener
+	now         func() time.Time
+	cat         *Catalogue
+
+	bg     context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup // Async reconciles.
+
+	// mu guards state and status. It is never held across engine calls.
+	mu     sync.Mutex
+	state  State
+	status map[string]*clientStatus
+
+	// engMu guards the engine connection.
+	engMu  sync.Mutex
+	eng    engine.Engine
+	info   engine.Info
+	engErr string
+
+	// reconcileMu serialises reconciles and the RPCs that change containers.
+	reconcileMu sync.Mutex
+}
+
+// clientStatus is what is only known in memory.
+type clientStatus struct {
+	pulling bool
+	err     string
+}
+
+// New loads the desired state and the cached catalogue. It does no network
+// or engine work; see Run.
+func New(opts Options) (*Manager, error) {
+	dir := filepath.Join(opts.ConfigDir, "installer")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create installer dir: %w", err)
+	}
+	statePath := filepath.Join(dir, "state.json")
+	state, err := loadState(statePath)
+	if err != nil {
+		return nil, err
+	}
+	m := &Manager{
+		cfg:         opts.Config,
+		instanceID:  state.InstanceID,
+		apiPort:     corePort(opts.APIAddr),
+		memoryLimit: opts.Config.MemoryBytes(),
+		pidsLimit:   opts.Config.PidsLimit,
+		statePath:   statePath,
+		opener:      opts.Opener,
+		now:         opts.Now,
+		state:       state,
+		status:      map[string]*clientStatus{},
+	}
+	if m.now == nil {
+		m.now = time.Now
+	}
+	if m.opener == nil {
+		m.opener = DefaultOpener
+	}
+	m.bg, m.cancel = context.WithCancel(context.Background())
+	// Saves the instance id the first time.
+	if err := saveState(statePath, m.state); err != nil {
+		return nil, fmt.Errorf("save installer state: %w", err)
+	}
+
+	m.cat = NewCatalogue(CatalogueOptions{
+		URL:       opts.Config.CatalogueURL,
+		Channel:   opts.Config.Channel,
+		Keys:      opts.Keys,
+		CacheDir:  filepath.Join(dir, "catalogue"),
+		HTTP:      opts.HTTP,
+		Now:       m.now,
+		MinSerial: m.highestSerial,
+		Record:    m.recordSerial,
+	})
+	m.cat.LoadCache()
+	return m, nil
+}
+
+// Close stops background work.
+func (m *Manager) Close() {
+	m.cancel()
+	m.wg.Wait()
+}
+
+func (m *Manager) highestSerial() uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state.Serials[m.cfg.Channel]
+}
+
+func (m *Manager) recordSerial(serial uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if serial <= m.state.Serials[m.cfg.Channel] {
+		return
+	}
+	m.state.Serials[m.cfg.Channel] = serial
+	if err := saveState(m.statePath, m.state); err != nil {
+		log.Errorf("installer: failed to save state: %s", err)
+	}
+}
+
+// saveLocked writes the state. The caller holds mu.
+func (m *Manager) saveLocked() error {
+	return saveState(m.statePath, m.state)
+}
+
+// Run refreshes the catalogue and reconciles on startup and on their
+// intervals until ctx ends or the manager is closed.
+func (m *Manager) Run(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(m.bg, cancel)()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		m.refreshLoop(ctx)
+	}()
+	m.reconcileLoop(ctx)
+	wg.Wait()
+}
+
+func (m *Manager) refreshLoop(ctx context.Context) {
+	m.refreshCatalogue(ctx)
+	ticker := time.NewTicker(m.cfg.RefreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.refreshCatalogue(ctx)
+		}
+	}
+}
+
+func (m *Manager) refreshCatalogue(ctx context.Context) {
+	if err := m.cat.Refresh(ctx); err != nil && ctx.Err() == nil {
+		log.Warnf("installer: catalogue refresh failed: %s", err)
+	}
+}
+
+func (m *Manager) reconcileLoop(ctx context.Context) {
+	m.ReconcileAll(ctx)
+	ticker := time.NewTicker(m.cfg.ReconcileInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.ReconcileAll(ctx)
+		}
+	}
+}
+
+// --- Engine connection.
+
+// connect finds an engine if none is connected.
+func (m *Manager) connect(ctx context.Context) {
+	m.engMu.Lock()
+	defer m.engMu.Unlock()
+	if m.eng != nil {
+		return
+	}
+	eng, info, err := m.opener(ctx, m.cfg.ContainerSocket)
+	if err != nil {
+		if m.engErr != err.Error() {
+			log.Warnf("installer: no container engine: %s", err)
+		}
+		m.engErr = err.Error()
+		return
+	}
+	log.Infof("installer: using %s %s at %s (rootless: %t)", info.Kind, info.Version, info.SocketPath, info.Rootless)
+	m.eng, m.info, m.engErr = eng, info, ""
+}
+
+// engine returns the connected engine, or nil.
+func (m *Manager) engine() (engine.Engine, engine.Info, string) {
+	m.engMu.Lock()
+	defer m.engMu.Unlock()
+	return m.eng, m.info, m.engErr
+}
+
+// dropEngine forgets a connection that stopped answering.
+func (m *Manager) dropEngine(err error) {
+	m.engMu.Lock()
+	defer m.engMu.Unlock()
+	m.eng = nil
+	m.engErr = err.Error()
+}
+
+// requireEngine returns a working engine, trying to find one if needed, or
+// FailedPrecondition.
+func (m *Manager) requireEngine(ctx context.Context) (engine.Engine, engine.Info, error) {
+	eng, info, _ := m.engine()
+	if eng == nil {
+		m.connect(ctx)
+		var msg string
+		eng, info, msg = m.engine()
+		if eng == nil {
+			return nil, engine.Info{}, errNoEngine(msg)
+		}
+	}
+	return eng, info, nil
+}
+
+// EngineStatus is what GetEngineStatus reports.
+type EngineStatus struct {
+	Info      engine.Info
+	Available bool
+	Error     string
+	Warnings  []string
+}
+
+func (m *Manager) EngineStatus(ctx context.Context) EngineStatus {
+	if eng, _, _ := m.engine(); eng == nil {
+		m.connect(ctx)
+	}
+	eng, info, msg := m.engine()
+	if eng == nil {
+		return EngineStatus{Error: msg}
+	}
+	status := EngineStatus{Info: info, Available: true}
+	if info.Kind == engine.KindDocker && !info.Rootless {
+		status.Warnings = append(status.Warnings,
+			"Docker runs as root: anyone who can install clients through core can get root on this host. Rootless podman or rootless Docker is recommended.")
+	}
+	return status
+}
+
+// --- Reconcile.
+
+// desired returns a copy of the installed clients.
+func (m *Manager) desired() map[string]*InstalledState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]*InstalledState, len(m.state.Clients))
+	for id, c := range m.state.Clients {
+		out[id] = c.clone()
+	}
+	return out
+}
+
+func (m *Manager) installed(id string) *InstalledState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c, ok := m.state.Clients[id]; ok {
+		return c.clone()
+	}
+	return nil
+}
+
+func (m *Manager) setPulling(id string, pulling bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.statusLocked(id).pulling = pulling
+}
+
+func (m *Manager) setError(id string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.statusLocked(id)
+	if err != nil {
+		st.err = err.Error()
+	} else {
+		st.err = ""
+	}
+}
+
+func (m *Manager) statusLocked(id string) *clientStatus {
+	st := m.status[id]
+	if st == nil {
+		st = &clientStatus{}
+		m.status[id] = st
+	}
+	return st
+}
+
+func (m *Manager) statusOf(id string) clientStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if st := m.status[id]; st != nil {
+		return *st
+	}
+	return clientStatus{}
+}
+
+// ReconcileAll brings the engine in line with the desired state, and
+// removes containers made here for clients that are no longer installed.
+func (m *Manager) ReconcileAll(ctx context.Context) {
+	m.reconcileMu.Lock()
+	defer m.reconcileMu.Unlock()
+
+	if eng, _, _ := m.engine(); eng != nil {
+		if err := eng.Ping(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Warnf("installer: container engine stopped answering: %s", err)
+			m.dropEngine(err)
+		}
+	}
+	m.connect(ctx)
+	eng, info, _ := m.engine()
+	if eng == nil {
+		return
+	}
+
+	want := m.desired()
+	for _, c := range want {
+		if ctx.Err() != nil {
+			return
+		}
+		m.reconcileClient(ctx, eng, info, c, false)
+	}
+	m.removeStrays(ctx, eng, want)
+}
+
+// reconcileOne reconciles one client. With restart, a running container is
+// restarted.
+func (m *Manager) reconcileOne(ctx context.Context, id string, restart bool) error {
+	m.reconcileMu.Lock()
+	defer m.reconcileMu.Unlock()
+	return m.reconcileOneLocked(ctx, id, restart)
+}
+
+func (m *Manager) reconcileOneLocked(ctx context.Context, id string, restart bool) error {
+	eng, info, err := m.requireEngine(ctx)
+	if err != nil {
+		return err
+	}
+	c := m.installed(id)
+	if c == nil {
+		return nil
+	}
+	return m.reconcileClient(ctx, eng, info, c, restart)
+}
+
+// reconcileAsync reconciles one client in the background, for changes that
+// may pull an image.
+func (m *Manager) reconcileAsync(id string) {
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		_ = m.reconcileOne(m.bg, id, false)
+	}()
+}
+
+func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) error {
+	err := m.doReconcileClient(ctx, eng, info, c, restart)
+	m.setPulling(c.ClientID, false)
+	m.setError(c.ClientID, err)
+	if err != nil && ctx.Err() == nil {
+		log.Warnf("installer: %s: %s", c.ClientID, err)
+	}
+	return err
+}
+
+func isUp(state string) bool { return state == "running" || state == "restarting" }
+
+func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) error {
+	list, err := eng.ListContainers(ctx, []string{
+		labelInstance + "=" + m.instanceID,
+		labelClient + "=" + c.ClientID,
+	})
+	if err != nil {
+		return fmt.Errorf("list containers: %w", err)
+	}
+
+	// Keep one container with the current image and config, preferring one
+	// that is up; everything else is stale or a duplicate.
+	hash := configHash(c.ConfigJSON, c.DevicePaths)
+	keep := -1
+	for i, it := range list {
+		if it.Labels[labelImage] != c.Image || it.Labels[labelConfigHash] != hash {
+			continue
+		}
+		if keep < 0 || (isUp(it.State) && !isUp(list[keep].State)) {
+			keep = i
+		}
+	}
+	for i, it := range list {
+		if i != keep {
+			if err := removeContainer(ctx, eng, it.ID); err != nil {
+				return err
+			}
+		}
+	}
+
+	if keep < 0 {
+		return m.createContainer(ctx, eng, info, c)
+	}
+	adopted := list[keep]
+	up := isUp(adopted.State)
+	switch {
+	case c.DesiredRunning && !up:
+		if err := eng.StartContainer(ctx, adopted.ID); err != nil {
+			return fmt.Errorf("start: %w", err)
+		}
+	case c.DesiredRunning && restart:
+		if err := eng.RestartContainer(ctx, adopted.ID, stopTimeoutSeconds); err != nil {
+			return fmt.Errorf("restart: %w", err)
+		}
+	case !c.DesiredRunning && up:
+		if err := eng.StopContainer(ctx, adopted.ID, stopTimeoutSeconds); err != nil {
+			return fmt.Errorf("stop: %w", err)
+		}
+	}
+	return nil
+}
+
+func removeContainer(ctx context.Context, eng engine.Engine, id string) error {
+	if err := eng.RemoveContainer(ctx, id); err != nil && !errors.Is(err, engine.ErrNotFound) {
+		return fmt.Errorf("remove container: %w", err)
+	}
+	return nil
+}
+
+func (m *Manager) createContainer(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState) error {
+	if err := m.ensureImage(ctx, eng, info, c); err != nil {
+		return err
+	}
+	volume := volumeName(m.instanceID, c.ClientID)
+	err := eng.CreateVolume(ctx, volume, map[string]string{
+		labelInstance: m.instanceID,
+		labelClient:   c.ClientID,
+		labelRole:     roleData,
+	})
+	if err != nil {
+		return fmt.Errorf("create volume: %w", err)
+	}
+	req, err := m.buildCreate(c, info)
+	if err != nil {
+		return err
+	}
+	id, err := eng.CreateContainer(ctx, containerName(m.instanceID, c.ClientID), req)
+	if err != nil {
+		return fmt.Errorf("create container: %w", err)
+	}
+	if c.DesiredRunning {
+		if err := eng.StartContainer(ctx, id); err != nil {
+			return fmt.Errorf("start: %w", err)
+		}
+	}
+	return nil
+}
+
+// ensureImage pulls the image if it is missing, then checks that what the
+// engine holds is the pinned digest, built for this machine.
+func (m *Manager) ensureImage(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState) error {
+	img, err := eng.InspectImage(ctx, c.Image)
+	if errors.Is(err, engine.ErrNotFound) {
+		m.setPulling(c.ClientID, true)
+		if err := eng.PullImage(ctx, c.Image); err != nil {
+			return err
+		}
+		img, err = eng.InspectImage(ctx, c.Image)
+	}
+	if err != nil {
+		return fmt.Errorf("inspect image: %w", err)
+	}
+	found := false
+	for _, d := range img.RepoDigests {
+		if d == c.Image {
+			found = true
+		}
+	}
+	if !found {
+		return fmt.Errorf("image %s does not carry the pinned digest (has %v)", c.Image, img.RepoDigests)
+	}
+	if info.Arch != "" && img.Architecture != info.Arch {
+		return fmt.Errorf("image %s is built for %s, the engine runs %s", c.Image, img.Architecture, info.Arch)
+	}
+	return nil
+}
+
+// removeStrays removes containers made by this core for clients that are no
+// longer installed. Their volumes are kept. Containers without this core's
+// instance label are never touched.
+func (m *Manager) removeStrays(ctx context.Context, eng engine.Engine, want map[string]*InstalledState) {
+	list, err := eng.ListContainers(ctx, []string{labelInstance + "=" + m.instanceID})
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Warnf("installer: list containers: %s", err)
+		}
+		return
+	}
+	for _, it := range list {
+		if _, ok := want[it.Labels[labelClient]]; ok {
+			continue
+		}
+		log.Infof("installer: removing container %s of a client that is not installed", it.ID)
+		if err := removeContainer(ctx, eng, it.ID); err != nil {
+			log.Warnf("installer: %s", err)
+		}
+	}
+}
+
+// clientContainers lists the containers made for a client.
+func (m *Manager) clientContainers(ctx context.Context, eng engine.Engine, clientID string) ([]engine.ContainerSummary, error) {
+	return eng.ListContainers(ctx, []string{
+		labelInstance + "=" + m.instanceID,
+		labelClient + "=" + clientID,
+	})
+}

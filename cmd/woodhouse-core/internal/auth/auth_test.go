@@ -23,6 +23,7 @@ func registeredMethods(t *testing.T) []string {
 	clientsapi.RegisterUserAuthServiceServer(server, nil)
 	clientsapi.RegisterSystemServiceServer(server, nil)
 	clientsapi.RegisterHistoryServiceServer(server, nil)
+	clientsapi.RegisterClientInstallServiceServer(server, nil)
 
 	var methods []string
 	for name, info := range server.GetServiceInfo() {
@@ -190,6 +191,28 @@ func TestSystemServiceIsAdminOnlyUserMethod(t *testing.T) {
 	for role, want := range map[Role]bool{AdminRole: true, UserRole: false, NoAuthRole: false} {
 		if got := IsUserAuthorised(method, role); got != want {
 			t.Errorf("IsUserAuthorised(%q, %s) = %v, want %v", method, role, got, want)
+		}
+	}
+}
+
+func TestClientInstallServiceIsAdminOnlyUserMethod(t *testing.T) {
+	// Not a user method would mean any paired client (bridge) could install
+	// containers on the host with its own token.
+	for _, rpc := range []string{
+		"GetEngineStatus", "GetCatalogue", "Install", "ConfigureClient", "Uninstall",
+		"StartClient", "StopClient", "RestartClient", "ListInstalled", "StreamLogs",
+	} {
+		method := "/woodhouse.api.v2.clients.ClientInstallService/" + rpc
+		if !IsUserMethod(method) {
+			t.Fatalf("%q must be a user method", method)
+		}
+		if !RequiresAuth(method) {
+			t.Fatalf("%q must require auth", method)
+		}
+		for role, want := range map[Role]bool{AdminRole: true, UserRole: false, NoAuthRole: false} {
+			if got := IsUserAuthorised(method, role); got != want {
+				t.Errorf("IsUserAuthorised(%q, %s) = %v, want %v", method, role, got, want)
+			}
 		}
 	}
 }
