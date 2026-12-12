@@ -66,6 +66,9 @@ type Manager struct {
 	mu     sync.Mutex
 	state  State
 	status map[string]*clientStatus
+	// pulls are the image pulls in flight: image ref -> ids of the clients
+	// waiting for it.
+	pulls map[string]map[string]bool
 
 	// engMu guards the engine connection.
 	engMu  sync.Mutex
@@ -106,6 +109,7 @@ func New(opts Options) (*Manager, error) {
 		now:         opts.Now,
 		state:       state,
 		status:      map[string]*clientStatus{},
+		pulls:       map[string]map[string]bool{},
 	}
 	if m.now == nil {
 		m.now = time.Now
@@ -407,8 +411,14 @@ func (m *Manager) reconcileAsync(id string) {
 }
 
 func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) error {
-	err := m.doReconcileClient(ctx, eng, info, c, restart)
-	m.setPulling(c.ClientID, false)
+	waiting, err := m.doReconcileClient(ctx, eng, info, c, restart)
+	if waiting {
+		// The pull owns the status until it ends.
+		return nil
+	}
+	m.mu.Lock()
+	m.statusLocked(c.ClientID).pulling = m.pullingLocked(c.ClientID)
+	m.mu.Unlock()
 	m.setError(c.ClientID, err)
 	if err != nil && ctx.Err() == nil {
 		log.Warnf("installer: %s: %s", c.ClientID, err)
@@ -416,20 +426,108 @@ func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info e
 	return err
 }
 
+// pullingLocked reports whether a pull is in flight for the client. The
+// caller holds mu.
+func (m *Manager) pullingLocked(id string) bool {
+	for _, waiting := range m.pulls {
+		if waiting[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// startPull makes the client wait for the image, pulling it in the
+// background if no pull of it is in flight. It never holds reconcileMu.
+func (m *Manager) startPull(eng engine.Engine, c *InstalledState) {
+	ref := c.Image
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.statusLocked(c.ClientID).pulling = true
+	if waiting, ok := m.pulls[ref]; ok {
+		waiting[c.ClientID] = true
+		return
+	}
+	if m.bg.Err() != nil {
+		m.statusLocked(c.ClientID).pulling = false
+		return
+	}
+	m.pulls[ref] = map[string]bool{c.ClientID: true}
+	m.wg.Add(1)
+	go m.pull(eng, ref)
+}
+
+// pull pulls an image, then reconciles or fails the clients waiting for it.
+func (m *Manager) pull(eng engine.Engine, ref string) {
+	defer m.wg.Done()
+	err := eng.PullImage(m.bg, ref)
+
+	m.mu.Lock()
+	waiting := m.pulls[ref]
+	delete(m.pulls, ref)
+	var ids []string
+	for id := range waiting {
+		ids = append(ids, id)
+	}
+	if err != nil {
+		for _, id := range ids {
+			c, ok := m.state.Clients[id]
+			if !ok || c.Image != ref {
+				continue
+			}
+			st := m.statusLocked(id)
+			st.pulling = m.pullingLocked(id)
+			st.err = err.Error()
+		}
+	} else {
+		for _, id := range ids {
+			m.statusLocked(id).pulling = m.pullingLocked(id)
+		}
+	}
+	m.mu.Unlock()
+
+	if err != nil {
+		if m.bg.Err() == nil {
+			log.Warnf("installer: pull %s: %s", ref, err)
+		}
+		return
+	}
+	for _, id := range ids {
+		_ = m.reconcileOne(m.bg, id, false)
+	}
+}
+
 func isUp(state string) bool { return state == "running" || state == "restarting" }
 
-func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) error {
+// doReconcileClient reconciles one client. waiting is true if it started or
+// joined an image pull; the client is reconciled again when that ends.
+func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) (waiting bool, err error) {
 	list, err := eng.ListContainers(ctx, []string{
 		labelInstance + "=" + m.instanceID,
 		labelClient + "=" + c.ClientID,
 	})
 	if err != nil {
-		return fmt.Errorf("list containers: %w", err)
+		return false, fmt.Errorf("list containers: %w", err)
+	}
+	want, err := m.buildCreate(c, info)
+	if err != nil {
+		// A client that cannot be built (say, its device is unplugged) can
+		// still be stopped.
+		if !c.DesiredRunning {
+			for _, it := range list {
+				if isUp(it.State) {
+					if serr := eng.StopContainer(ctx, it.ID, stopTimeoutSeconds); serr != nil {
+						return false, fmt.Errorf("stop: %w", serr)
+					}
+				}
+			}
+		}
+		return false, err
 	}
 
-	// Keep one container with the current image and config, preferring one
+	// Keep one container with the current image and spec, preferring one
 	// that is up; everything else is stale or a duplicate.
-	hash := configHash(c.ConfigJSON, c.DevicePaths)
+	hash := want.Labels[labelConfigHash]
 	keep := -1
 	for i, it := range list {
 		if it.Labels[labelImage] != c.Image || it.Labels[labelConfigHash] != hash {
@@ -439,34 +537,46 @@ func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info
 			keep = i
 		}
 	}
+
+	if keep < 0 {
+		// Old containers stay until the new image is here.
+		ready, err := m.imageReady(ctx, eng, info, c)
+		if err != nil {
+			return false, err
+		}
+		if !ready {
+			m.startPull(eng, c)
+			return true, nil
+		}
+	}
 	for i, it := range list {
 		if i != keep {
 			if err := removeContainer(ctx, eng, it.ID); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
 
 	if keep < 0 {
-		return m.createContainer(ctx, eng, info, c)
+		return false, m.createContainer(ctx, eng, c, want)
 	}
 	adopted := list[keep]
 	up := isUp(adopted.State)
 	switch {
 	case c.DesiredRunning && !up:
 		if err := eng.StartContainer(ctx, adopted.ID); err != nil {
-			return fmt.Errorf("start: %w", err)
+			return false, fmt.Errorf("start: %w", err)
 		}
 	case c.DesiredRunning && restart:
 		if err := eng.RestartContainer(ctx, adopted.ID, stopTimeoutSeconds); err != nil {
-			return fmt.Errorf("restart: %w", err)
+			return false, fmt.Errorf("restart: %w", err)
 		}
 	case !c.DesiredRunning && up:
 		if err := eng.StopContainer(ctx, adopted.ID, stopTimeoutSeconds); err != nil {
-			return fmt.Errorf("stop: %w", err)
+			return false, fmt.Errorf("stop: %w", err)
 		}
 	}
-	return nil
+	return false, nil
 }
 
 func removeContainer(ctx context.Context, eng engine.Engine, id string) error {
@@ -476,10 +586,7 @@ func removeContainer(ctx context.Context, eng engine.Engine, id string) error {
 	return nil
 }
 
-func (m *Manager) createContainer(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState) error {
-	if err := m.ensureImage(ctx, eng, info, c); err != nil {
-		return err
-	}
+func (m *Manager) createContainer(ctx context.Context, eng engine.Engine, c *InstalledState, req engine.CreateRequest) error {
 	volume := volumeName(m.instanceID, c.ClientID)
 	err := eng.CreateVolume(ctx, volume, map[string]string{
 		labelInstance: m.instanceID,
@@ -488,10 +595,6 @@ func (m *Manager) createContainer(ctx context.Context, eng engine.Engine, info e
 	})
 	if err != nil {
 		return fmt.Errorf("create volume: %w", err)
-	}
-	req, err := m.buildCreate(c, info)
-	if err != nil {
-		return err
 	}
 	id, err := eng.CreateContainer(ctx, containerName(m.instanceID, c.ClientID), req)
 	if err != nil {
@@ -505,19 +608,15 @@ func (m *Manager) createContainer(ctx context.Context, eng engine.Engine, info e
 	return nil
 }
 
-// ensureImage pulls the image if it is missing, then checks that what the
-// engine holds is the pinned digest, built for this machine.
-func (m *Manager) ensureImage(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState) error {
+// imageReady reports whether the engine has the image. If it does, it checks
+// that it is the pinned digest, built for this machine.
+func (m *Manager) imageReady(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState) (bool, error) {
 	img, err := eng.InspectImage(ctx, c.Image)
 	if errors.Is(err, engine.ErrNotFound) {
-		m.setPulling(c.ClientID, true)
-		if err := eng.PullImage(ctx, c.Image); err != nil {
-			return err
-		}
-		img, err = eng.InspectImage(ctx, c.Image)
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("inspect image: %w", err)
+		return false, fmt.Errorf("inspect image: %w", err)
 	}
 	found := false
 	for _, d := range img.RepoDigests {
@@ -526,12 +625,12 @@ func (m *Manager) ensureImage(ctx context.Context, eng engine.Engine, info engin
 		}
 	}
 	if !found {
-		return fmt.Errorf("image %s does not carry the pinned digest (has %v)", c.Image, img.RepoDigests)
+		return false, fmt.Errorf("image %s does not carry the pinned digest (has %v)", c.Image, img.RepoDigests)
 	}
 	if info.Arch != "" && img.Architecture != info.Arch {
-		return fmt.Errorf("image %s is built for %s, the engine runs %s", c.Image, img.Architecture, info.Arch)
+		return false, fmt.Errorf("image %s is built for %s, the engine runs %s", c.Image, img.Architecture, info.Arch)
 	}
-	return nil
+	return true, nil
 }
 
 // removeStrays removes containers made by this core for clients that are no

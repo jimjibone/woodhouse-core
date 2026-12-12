@@ -224,7 +224,7 @@ func TestCreateBodyPodman(t *testing.T) {
 
 	wantLabels := map[string]string{
 		labelInstance: h.m.instanceID, labelClient: serialID, labelImage: req.Image,
-		labelConfigHash: configHash(`{"count":2}`, []string{resolved}), labelRole: "client",
+		labelConfigHash: specHash(req), labelRole: "client",
 	}
 	if len(req.Labels) != len(wantLabels) {
 		t.Errorf("labels = %v", req.Labels)
@@ -304,7 +304,7 @@ func TestImageChecks(t *testing.T) {
 		h.eng.pullErr = context.DeadlineExceeded
 		h.install(&clientsapi.InstallRequest{ClientId: exampleID})
 		c := h.list()[exampleID]
-		if c.State.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_MISSING || !strings.Contains(c.State.Error, "deadline") {
+		if c.State.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_MISSING || !strings.Contains(c.State.Error, "deadline") || len(h.eng.containers) != 0 {
 			t.Errorf("state = %+v", c.State)
 		}
 	})
@@ -418,13 +418,49 @@ func TestCoreAddress(t *testing.T) {
 	}
 }
 
-func TestConfigHashIgnoresFormatting(t *testing.T) {
-	a := configHash(`{"b": 1, "a": [1, 2]}`, []string{"/dev/x"})
-	b := configHash("{\"a\":[1,2],\n\"b\":1}", []string{"/dev/x"})
-	if a != b {
+func TestSpecHash(t *testing.T) {
+	h := ready(t)
+	c := &InstalledState{
+		ClientID: exampleID, Image: "example.com/x@" + digest('b'), DesiredRunning: true,
+		Manifest: testManifest(exampleID, "outbound", ">=2 <3"),
+	}
+	hash := func(mutate func(*InstalledState, *Manager)) string {
+		t.Helper()
+		cc := c.clone()
+		m := h.m
+		saved := [3]any{m.memoryLimit, m.pidsLimit, m.apiPort}
+		defer func() { m.memoryLimit, m.pidsLimit, m.apiPort = saved[0].(int64), saved[1].(int64), saved[2].(string) }()
+		cc.ConfigJSON = `{"b": 1, "a": [1, 2]}`
+		cc.DevicePaths = nil
+		if mutate != nil {
+			mutate(cc, m)
+		}
+		req, err := m.buildCreate(cc, h.info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req.Labels[labelConfigHash] != specHash(req) {
+			t.Error("label is not the spec hash")
+		}
+		return req.Labels[labelConfigHash]
+	}
+	base := hash(nil)
+	if got := hash(func(c *InstalledState, _ *Manager) { c.ConfigJSON = "{\"a\":[1,2],\n\"b\":1}" }); got != base {
 		t.Error("equal configs hash differently")
 	}
-	if a == configHash(`{"b":1,"a":[1,2]}`, []string{"/dev/y"}) || a == configHash(`{"b":2,"a":[1,2]}`, []string{"/dev/x"}) {
-		t.Error("different configs hash equally")
+	different := map[string]func(*InstalledState, *Manager){
+		"config":       func(c *InstalledState, _ *Manager) { c.ConfigJSON = `{"b":2,"a":[1,2]}` },
+		"device":       func(c *InstalledState, _ *Manager) { c.DevicePaths = []string{"/dev/y"} },
+		"memory limit": func(_ *InstalledState, m *Manager) { m.memoryLimit++ },
+		"pids limit":   func(_ *InstalledState, m *Manager) { m.pidsLimit++ },
+		"api port":     func(_ *InstalledState, m *Manager) { m.apiPort = "4001" },
+	}
+	for name, mutate := range different {
+		if hash(mutate) == base {
+			t.Errorf("a different %s hashes equally", name)
+		}
+	}
+	if _, err := h.m.buildCreate(&InstalledState{ClientID: exampleID, ConfigJSON: "{"}, h.info); err == nil {
+		t.Error("invalid config built")
 	}
 }

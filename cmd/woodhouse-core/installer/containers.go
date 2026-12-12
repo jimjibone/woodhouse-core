@@ -1,10 +1,10 @@
 package installer
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -51,15 +51,23 @@ func volumeName(instanceID, clientID string) string {
 	return containerName(instanceID, clientID) + "-data"
 }
 
-// configHash identifies the config and devices a container was made with.
-func configHash(configJSON string, devicePaths []string) string {
-	h := sha256.New()
-	h.Write([]byte(canonicalConfig(configJSON)))
-	for _, p := range devicePaths {
-		h.Write([]byte{0})
-		h.Write([]byte(p))
+// specHash identifies a container spec: the sha256 of the request's JSON,
+// without the config-hash label.
+func specHash(req engine.CreateRequest) string {
+	labels := make(map[string]string, len(req.Labels))
+	for k, v := range req.Labels {
+		if k != labelConfigHash {
+			labels[k] = v
+		}
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	req.Labels = labels
+	b, err := json.Marshal(req)
+	if err != nil {
+		// Plain strings and numbers only, so this cannot happen.
+		panic(err)
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // corePort returns the port of core's API listen address.
@@ -140,32 +148,32 @@ func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.Creat
 		hostConfig.LogConfig = engine.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}}
 	}
 
-	var compact bytes.Buffer
 	configJSON := c.ConfigJSON
 	if configJSON == "" {
 		configJSON = "{}"
 	}
-	if err := json.Compact(&compact, []byte(configJSON)); err != nil {
-		return engine.CreateRequest{}, fmt.Errorf("config: %w", err)
+	if !json.Valid([]byte(configJSON)) {
+		return engine.CreateRequest{}, errors.New("config: invalid JSON")
 	}
 
-	return engine.CreateRequest{
+	req := engine.CreateRequest{
 		Image: c.Image,
 		User:  sandboxUser,
 		Env: []string{
 			"WOODHOUSE_CLIENT_ID=" + c.ClientID,
 			"WOODHOUSE_CORE_ADDR=" + addr,
-			"WOODHOUSE_CLIENT_CONFIG=" + compact.String(),
+			"WOODHOUSE_CLIENT_CONFIG=" + canonicalConfig(configJSON),
 		},
 		Labels: map[string]string{
-			labelInstance:   m.instanceID,
-			labelClient:     c.ClientID,
-			labelImage:      c.Image,
-			labelConfigHash: configHash(c.ConfigJSON, c.DevicePaths),
-			labelRole:       roleClient,
+			labelInstance: m.instanceID,
+			labelClient:   c.ClientID,
+			labelImage:    c.Image,
+			labelRole:     roleClient,
 		},
 		HostConfig: hostConfig,
-	}, nil
+	}
+	req.Labels[labelConfigHash] = specHash(req)
+	return req, nil
 }
 
 func deviceGID(path string) (uint32, error) {

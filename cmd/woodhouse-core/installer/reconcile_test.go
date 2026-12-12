@@ -2,9 +2,12 @@ package installer
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	clientsapi "github.com/jimjibone/woodhouse-api/go/v2/clients"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
@@ -367,6 +370,7 @@ func TestStreamLogs(t *testing.T) {
 
 	h.eng.pullErr = nil
 	h.m.ReconcileAll(bg)
+	h.settle()
 	h.eng.logs = []engine.LogLine{{Line: "one", TimeMs: 5}, {Stderr: true, Line: "two"}}
 	err := h.svc.StreamLogs(&clientsapi.StreamLogsRequest{ClientId: exampleID, Follow: true, Timestamps: true}, stream)
 	if err != nil {
@@ -383,5 +387,151 @@ func TestStreamLogs(t *testing.T) {
 	h.svc.StreamLogs(&clientsapi.StreamLogsRequest{ClientId: exampleID, Tail: 5}, stream)
 	if calls := h.eng.callsWith("logs"); len(calls) != 1 || !strings.Contains(calls[0], "tail=5 follow=false ts=false") {
 		t.Errorf("calls = %v", calls)
+	}
+}
+
+// waitFor polls until cond holds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestPullDoesNotBlockOtherClients(t *testing.T) {
+	h := ready(t)
+	// This client has its image already.
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+
+	h.eng.clearCalls()
+	release := h.eng.gatePulls()
+	if _, err := h.svc.Install(bg, &clientsapi.InstallRequest{ClientId: "woodhouse-wide", AcceptPermissions: true}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the pull to start", func() bool { return len(h.eng.callsWith("pull")) > 0 })
+	if got := h.list()["woodhouse-wide"].State.Status; got != clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING {
+		t.Errorf("status while pulling = %s", got)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		if _, err := h.svc.StopClient(bg, &clientsapi.StopClientRequest{ClientId: exampleID}); err != nil {
+			done <- err
+			return
+		}
+		_, err := h.svc.StartClient(bg, &clientsapi.StartClientRequest{ClientId: exampleID})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stop and start waited for another client's pull")
+	}
+	if got := h.list()[exampleID].State.Status; got != clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING {
+		t.Errorf("status = %s", got)
+	}
+
+	release()
+	h.settle()
+	st := h.list()["woodhouse-wide"].State
+	if st.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING || st.Error != "" || len(h.eng.byClient("woodhouse-wide")) != 1 {
+		t.Errorf("state = %+v", st)
+	}
+}
+
+func TestUpdateKeepsOldContainerWhilePulling(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	old := h.eng.byClient(exampleID)[0]
+	oldImage := h.m.installed(exampleID).Image
+
+	// Simulate an update to a version whose image is not here yet.
+	newImage := "example.com/woodhouse/" + exampleID + "@" + digest('c')
+	if _, err := h.m.update(exampleID, func(c *InstalledState) { c.Image = newImage }); err != nil {
+		t.Fatal(err)
+	}
+	h.eng.clearCalls()
+	release := h.eng.gatePulls()
+	h.m.reconcileAsync(exampleID)
+	waitFor(t, "the pull to start", func() bool { return len(h.eng.callsWith("pull")) > 0 })
+
+	got := h.eng.byClient(exampleID)
+	if len(got) != 1 || got[0] != old || got[0].state != "running" || got[0].req.Labels[labelImage] != oldImage {
+		t.Errorf("old container not kept: %v", got)
+	}
+	if st := h.list()[exampleID].State; st.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING {
+		t.Errorf("status = %s", st.Status)
+	}
+
+	release()
+	h.settle()
+	got = h.eng.byClient(exampleID)
+	if len(got) != 1 || got[0] == old || got[0].state != "running" || got[0].req.Labels[labelImage] != newImage {
+		t.Errorf("containers after pull: %v", got)
+	}
+	if st := h.list()[exampleID].State; st.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING || st.Error != "" {
+		t.Errorf("state = %+v", st)
+	}
+}
+
+func TestPullFailure(t *testing.T) {
+	h := ready(t)
+	h.eng.pullErr = errors.New("registry unreachable")
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	st := h.list()[exampleID].State
+	if st.Status == clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING || !strings.Contains(st.Error, "registry unreachable") {
+		t.Errorf("state = %+v", st)
+	}
+	if len(h.eng.containers) != 0 || len(h.eng.callsWith("create")) != 0 {
+		t.Errorf("containers = %v", h.eng.containers)
+	}
+	if h.m.statusOf(exampleID).pulling {
+		t.Error("still pulling")
+	}
+}
+
+func TestMemoryLimitChangeRecreates(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	old := h.eng.byClient(exampleID)[0]
+
+	// A core restart with a new limit.
+	h.cfg.MemoryLimit = "128MiB"
+	m2 := h.newManager()
+	if m2.memoryLimit == h.m.memoryLimit {
+		t.Fatal("limit did not change")
+	}
+	m2.ReconcileAll(bg)
+	got := h.eng.byClient(exampleID)
+	if len(got) != 1 || got[0] == old || got[0].state != "running" || got[0].req.HostConfig.Memory != m2.memoryLimit {
+		t.Errorf("containers = %v", got)
+	}
+}
+
+func TestStopWithDeviceGone(t *testing.T) {
+	h := ready(t, withInfo(engine.Info{Kind: engine.KindDocker, Version: "29.0.0", Arch: "amd64", Rootless: true}))
+	device := filepath.Join(t.TempDir(), "ttyUSB0")
+	os.WriteFile(device, nil, 0o600)
+	h.install(&clientsapi.InstallRequest{ClientId: serialID, DevicePaths: []string{device}})
+	c := h.eng.byClient(serialID)[0]
+	if c.state != "running" {
+		t.Fatalf("state = %s", c.state)
+	}
+
+	// The device's group cannot be read now, so the spec cannot be built,
+	// but stopping must still work.
+	os.Remove(device)
+	if _, err := h.svc.StopClient(bg, &clientsapi.StopClientRequest{ClientId: serialID}); err == nil {
+		t.Error("stop reported no error with the device gone")
+	}
+	if c.state != "exited" {
+		t.Errorf("container %s after stop with the device gone", c.state)
 	}
 }

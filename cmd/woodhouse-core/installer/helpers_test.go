@@ -31,6 +31,7 @@ type fakeEngine struct {
 	arch       string // Architecture of pulled images.
 	badDigests bool   // Pulled images report no matching digest.
 	pullErr    error
+	pullGate   chan struct{} // If set, PullImage blocks until it is closed.
 	containers []*fakeContainer
 	volumes    map[string]map[string]string
 	calls      []string
@@ -102,13 +103,32 @@ func (f *fakeEngine) Ping(ctx context.Context) error { return f.pingErr }
 
 func (f *fakeEngine) PullImage(ctx context.Context, ref string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.record("pull %s", ref)
+	gate := f.pullGate
+	f.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.pullErr != nil {
 		return f.pullErr
 	}
 	f.images[ref] = true
 	return nil
+}
+
+// gatePulls makes pulls block until the returned function is called.
+func (f *fakeEngine) gatePulls() (release func()) {
+	gate := make(chan struct{})
+	f.mu.Lock()
+	f.pullGate = gate
+	f.mu.Unlock()
+	return func() { close(gate) }
 }
 
 func (f *fakeEngine) InspectImage(ctx context.Context, ref string) (engine.ImageInfo, error) {
