@@ -167,7 +167,7 @@ func NewDeviceManager(store stores.Store) (*DeviceManager, error) {
 		actionResponses:   queue.NewPub[ActionResponse](),
 		rejectedActions:   queue.NewPub[RejectedAction](),
 		actions:           newActionTracker(),
-		imageRequests:   queue.NewPub[ImageRequest](),
+		imageRequests:     queue.NewPub[ImageRequest](),
 		imageResponses:    queue.NewPub[ImageResponse](),
 		imageCache:        make(map[string]*CachedImage),
 		imageCacheUpdates: queue.NewPub[*CachedImage](),
