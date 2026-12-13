@@ -31,7 +31,9 @@ type fakeEngine struct {
 	arch       string // Architecture of pulled images.
 	badDigests bool   // Pulled images report no matching digest.
 	pullErr    error
-	pullGate   chan struct{} // If set, PullImage blocks until it is closed.
+	pullGate   chan struct{}      // If set, PullImage blocks until it is closed.
+	pullEvents []engine.PullEvent // Replayed by PullImage before it waits.
+	pullBefore func(i int)        // If set, called before replaying event i.
 	containers []*fakeContainer
 	volumes    map[string]map[string]string
 	calls      []string
@@ -101,11 +103,21 @@ func (f *fakeEngine) add(name string, labels map[string]string, state string) *f
 
 func (f *fakeEngine) Ping(ctx context.Context) error { return f.pingErr }
 
-func (f *fakeEngine) PullImage(ctx context.Context, ref string) error {
+func (f *fakeEngine) PullImage(ctx context.Context, ref string, progress func(engine.PullEvent)) error {
 	f.mu.Lock()
 	f.record("pull %s", ref)
 	gate := f.pullGate
+	events := append([]engine.PullEvent(nil), f.pullEvents...)
+	before := f.pullBefore
 	f.mu.Unlock()
+	for i, ev := range events {
+		if before != nil {
+			before(i)
+		}
+		if progress != nil {
+			progress(ev)
+		}
+	}
 	if gate != nil {
 		select {
 		case <-gate:
@@ -310,6 +322,25 @@ func version(id, v string, digestChar byte, manifest wcat.ClientManifest) wcat.C
 		Version: v, Image: "example.com/woodhouse/" + id + "@" + digest(digestChar),
 		Published: testNow.Add(-time.Hour), Manifest: manifest,
 	}
+}
+
+// layer is a catalogue layer whose digest is c repeated.
+func layer(c byte, size int64) wcat.ImageLayer {
+	return wcat.ImageLayer{Digest: digest(c), Size: size}
+}
+
+// withLayers adds layers for a platform to every version in idx.
+func withLayers(idx *wcat.Index, platform string, layers ...wcat.ImageLayer) *wcat.Index {
+	for i := range idx.Clients {
+		for j := range idx.Clients[i].Versions {
+			v := &idx.Clients[i].Versions[j]
+			if v.Layers == nil {
+				v.Layers = map[string][]wcat.ImageLayer{}
+			}
+			v.Layers[platform] = layers
+		}
+	}
+	return idx
 }
 
 // testIndex has:

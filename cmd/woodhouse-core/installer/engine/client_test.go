@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -111,15 +112,40 @@ func TestPullStream(t *testing.T) {
 	})
 	c := NewClient(fakeEngine(t, h))
 
-	if err := c.PullImage(context.Background(), "example.com/x/y@sha256:aa"); err != nil {
+	if err := c.PullImage(context.Background(), "example.com/x/y@sha256:aa", nil); err != nil {
 		t.Fatalf("good pull: %s", err)
 	}
 	if want := "/images/create?fromImage=example.com%2Fx%2Fy%40sha256%3Aaa"; gotQuery != want {
 		t.Errorf("request = %q, want %q", gotQuery, want)
 	}
-	err := c.PullImage(context.Background(), "example.com/bad@sha256:aa")
+	err := c.PullImage(context.Background(), "example.com/bad@sha256:aa", nil)
 	if err == nil || !strings.Contains(err.Error(), "manifest unknown") {
 		t.Errorf("bad pull error = %v", err)
+	}
+}
+
+func TestPullProgress(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"status":"Pulling from x/y","id":"latest"}`+"\n"+
+			`{"status":"Pulling fs layer","progressDetail":{},"id":"aaaaaaaaaaaa"}`+"\n"+
+			`{"status":"Downloading","progressDetail":{"current":512,"total":2048},"progress":"[=>  ]","id":"aaaaaaaaaaaa"}`+"\n"+
+			`{"status":"Pull complete","progressDetail":{},"id":"aaaaaaaaaaaa"}`+"\n"+
+			`{"status":"Status: Downloaded newer image for x/y"}`+"\n")
+	})
+	c := NewClient(fakeEngine(t, h))
+	var got []PullEvent
+	if err := c.PullImage(context.Background(), "example.com/x/y@sha256:aa", func(ev PullEvent) { got = append(got, ev) }); err != nil {
+		t.Fatal(err)
+	}
+	want := []PullEvent{
+		{ID: "latest", Status: "Pulling from x/y"},
+		{ID: "aaaaaaaaaaaa", Status: "Pulling fs layer"},
+		{ID: "aaaaaaaaaaaa", Status: "Downloading", Current: 512, Total: 2048},
+		{ID: "aaaaaaaaaaaa", Status: "Pull complete"},
+		{Status: "Status: Downloaded newer image for x/y"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("events = %+v, want %+v", got, want)
 	}
 }
 

@@ -247,7 +247,8 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 	if !req.GetAcceptPermissions() {
 		return nil, status.Error(codes.InvalidArgument, "accept_permissions must be true")
 	}
-	if _, _, err := m.requireEngine(ctx); err != nil {
+	_, info, err := m.requireEngine(ctx)
+	if err != nil {
 		return nil, err
 	}
 	snap := m.cat.Snapshot()
@@ -285,6 +286,7 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 		Version:        version.Version,
 		Image:          version.Image,
 		Manifest:       version.Manifest,
+		Layers:         append([]wcat.ImageLayer(nil), version.Layers["linux/"+info.Arch]...),
 		ConfigJSON:     configJSON,
 		DevicePaths:    devices,
 		DesiredRunning: true,
@@ -481,6 +483,7 @@ func (m *Manager) containerState(ctx context.Context, id string) *clientsapi.Con
 	out := &clientsapi.ContainerState{Error: st.err}
 	if st.pulling {
 		out.Status = clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING
+		out.Pull = m.pullProgress(id)
 		return out
 	}
 	eng, _, msg := m.engine()

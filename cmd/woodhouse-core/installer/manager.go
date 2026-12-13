@@ -66,9 +66,10 @@ type Manager struct {
 	mu     sync.Mutex
 	state  State
 	status map[string]*clientStatus
-	// pulls are the image pulls in flight: image ref -> ids of the clients
-	// waiting for it.
-	pulls map[string]map[string]bool
+	// pulls are the image pulls in flight, by image ref.
+	pulls map[string]*pull
+	// stallTimeout is how long a pull may go without progress.
+	stallTimeout time.Duration
 
 	// engMu guards the engine connection.
 	engMu  sync.Mutex
@@ -99,17 +100,18 @@ func New(opts Options) (*Manager, error) {
 		return nil, err
 	}
 	m := &Manager{
-		cfg:         opts.Config,
-		instanceID:  state.InstanceID,
-		apiPort:     corePort(opts.APIAddr),
-		memoryLimit: opts.Config.MemoryBytes(),
-		pidsLimit:   opts.Config.PidsLimit,
-		statePath:   statePath,
-		opener:      opts.Opener,
-		now:         opts.Now,
-		state:       state,
-		status:      map[string]*clientStatus{},
-		pulls:       map[string]map[string]bool{},
+		cfg:          opts.Config,
+		instanceID:   state.InstanceID,
+		apiPort:      corePort(opts.APIAddr),
+		memoryLimit:  opts.Config.MemoryBytes(),
+		pidsLimit:    opts.Config.PidsLimit,
+		statePath:    statePath,
+		opener:       opts.Opener,
+		now:          opts.Now,
+		state:        state,
+		status:       map[string]*clientStatus{},
+		stallTimeout: pullStallTimeout,
+		pulls:        map[string]*pull{},
 	}
 	if m.now == nil {
 		m.now = time.Now
@@ -429,8 +431,8 @@ func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info e
 // pullingLocked reports whether a pull is in flight for the client. The
 // caller holds mu.
 func (m *Manager) pullingLocked(id string) bool {
-	for _, waiting := range m.pulls {
-		if waiting[id] {
+	for _, p := range m.pulls {
+		if p.waiting[id] {
 			return true
 		}
 	}
@@ -444,27 +446,58 @@ func (m *Manager) startPull(eng engine.Engine, c *InstalledState) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.statusLocked(c.ClientID).pulling = true
-	if waiting, ok := m.pulls[ref]; ok {
-		waiting[c.ClientID] = true
+	if p, ok := m.pulls[ref]; ok {
+		p.waiting[c.ClientID] = true
 		return
 	}
 	if m.bg.Err() != nil {
 		m.statusLocked(c.ClientID).pulling = false
 		return
 	}
-	m.pulls[ref] = map[string]bool{c.ClientID: true}
+	ctx, cancel := context.WithCancel(m.bg)
+	p := &pull{
+		waiting: map[string]bool{c.ClientID: true},
+		cancel:  cancel,
+		prog:    newPullProgress(c.Layers),
+	}
+	p.stall = time.AfterFunc(m.stallTimeout, func() {
+		m.mu.Lock()
+		if m.pulls[ref] == p {
+			p.stalled = true
+		}
+		m.mu.Unlock()
+		cancel()
+	})
+	m.pulls[ref] = p
 	m.wg.Add(1)
-	go m.pull(eng, ref)
+	go m.pull(ctx, eng, ref, p)
+}
+
+// pullEvent records a progress event of a pull.
+func (m *Manager) pullEvent(ref string, p *pull, ev engine.PullEvent) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pulls[ref] != p {
+		return
+	}
+	if p.prog.add(ev, m.now()) {
+		p.stall.Reset(m.stallTimeout)
+	}
 }
 
 // pull pulls an image, then reconciles or fails the clients waiting for it.
-func (m *Manager) pull(eng engine.Engine, ref string) {
+func (m *Manager) pull(ctx context.Context, eng engine.Engine, ref string, p *pull) {
 	defer m.wg.Done()
-	err := eng.PullImage(m.bg, ref)
+	err := eng.PullImage(ctx, ref, func(ev engine.PullEvent) { m.pullEvent(ref, p, ev) })
+	p.stall.Stop()
+	p.cancel()
 
 	m.mu.Lock()
-	waiting := m.pulls[ref]
+	waiting := p.waiting
 	delete(m.pulls, ref)
+	if p.stalled && err != nil {
+		err = fmt.Errorf("pull stalled: no progress for %s", m.stallTimeout)
+	}
 	var ids []string
 	for id := range waiting {
 		ids = append(ids, id)

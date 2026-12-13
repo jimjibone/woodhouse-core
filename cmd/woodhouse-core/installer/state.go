@@ -31,17 +31,22 @@ type InstalledState struct {
 	Image string `json:"image"`
 	// Manifest is kept so the container can be rebuilt without the
 	// catalogue.
-	Manifest       wcat.ClientManifest `json:"manifest"`
-	ConfigJSON     string              `json:"config_json"`
-	DevicePaths    []string            `json:"device_paths"`
-	DesiredRunning bool                `json:"desired_running"`
-	InstalledAt    time.Time           `json:"installed_at"`
-	UpdatedAt      time.Time           `json:"updated_at"`
+	Manifest wcat.ClientManifest `json:"manifest"`
+	// Layers are the image's compressed layers for this engine's platform,
+	// from the catalogue. Empty if it listed none. They give pull progress
+	// a known total.
+	Layers         []wcat.ImageLayer `json:"layers,omitempty"`
+	ConfigJSON     string            `json:"config_json"`
+	DevicePaths    []string          `json:"device_paths"`
+	DesiredRunning bool              `json:"desired_running"`
+	InstalledAt    time.Time         `json:"installed_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
 func (c *InstalledState) clone() *InstalledState {
 	out := *c
 	out.DevicePaths = append([]string(nil), c.DevicePaths...)
+	out.Layers = append([]wcat.ImageLayer(nil), c.Layers...)
 	return &out
 }
 

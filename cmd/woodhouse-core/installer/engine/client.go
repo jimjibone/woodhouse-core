@@ -165,8 +165,8 @@ func (c *Client) Ping(ctx context.Context) error {
 
 // PullImage pulls ref. The answer is a JSON progress stream with status 200
 // even when the pull fails, so the stream is read to the end and any error
-// message in it fails the pull.
-func (c *Client) PullImage(ctx context.Context, ref string) error {
+// message in it fails the pull. progress, if not nil, gets each event.
+func (c *Client) PullImage(ctx context.Context, ref string, progress func(PullEvent)) error {
 	resp, err := c.do(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {ref}}, nil)
 	if err != nil {
 		return err
@@ -175,8 +175,11 @@ func (c *Client) PullImage(ctx context.Context, ref string) error {
 	dec := json.NewDecoder(resp.Body)
 	for {
 		var msg struct {
-			Error       string
-			ErrorDetail struct{ Message string }
+			ID             string
+			Status         string
+			ProgressDetail struct{ Current, Total int64 }
+			Error          string
+			ErrorDetail    struct{ Message string }
 		}
 		if err := dec.Decode(&msg); err != nil {
 			if err == io.EOF {
@@ -190,6 +193,9 @@ func (c *Client) PullImage(ctx context.Context, ref string) error {
 				text = msg.ErrorDetail.Message
 			}
 			return fmt.Errorf("pull %s: %s", ref, text)
+		}
+		if progress != nil && (msg.ID != "" || msg.Status != "") {
+			progress(PullEvent{ID: msg.ID, Status: msg.Status, Current: msg.ProgressDetail.Current, Total: msg.ProgressDetail.Total})
 		}
 	}
 }

@@ -46,8 +46,9 @@ type Info struct {
 type Engine interface {
 	Ping(ctx context.Context) error
 
-	// PullImage pulls ref and waits for the pull to finish.
-	PullImage(ctx context.Context, ref string) error
+	// PullImage pulls ref and waits for the pull to finish. progress, if
+	// not nil, is called for each progress event the engine sends.
+	PullImage(ctx context.Context, ref string, progress func(PullEvent)) error
 	InspectImage(ctx context.Context, ref string) (ImageInfo, error)
 
 	CreateContainer(ctx context.Context, name string, req CreateRequest) (id string, err error)
@@ -66,6 +67,17 @@ type Engine interface {
 	CreateVolume(ctx context.Context, name string, labels map[string]string) error
 	RemoveVolume(ctx context.Context, name string) error
 	ListVolumes(ctx context.Context, labels []string) ([]string, error)
+}
+
+// PullEvent is one progress line of an image pull. ID is the layer, as the
+// engine names it: the first 12 hex digits of its blob digest on Docker,
+// possibly more on podman. Current and Total are bytes, and are only set on
+// events that carry progress.
+type PullEvent struct {
+	ID      string
+	Status  string
+	Current int64
+	Total   int64
 }
 
 // ImageInfo is the part of an image inspect the installer checks.
