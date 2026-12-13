@@ -3,6 +3,8 @@
 	import Button from '$lib/components/ui/button/button.svelte';
 	import TimeSince from '$lib/components/wh/ui/time-since.svelte';
 	import { ClientsStore } from '$lib/stores/clients-stream';
+	import { Badge } from '$lib/components/ui/badge';
+	import { InstalledStore } from '$lib/stores/installed-stream';
 	import { PairingRequestsStore } from '$lib/stores/pairing-requests-stream';
 	import { ApprovePairing, DenyPairing, UnpairClient, ForgetClient } from '$lib/stores/requests';
 	import type { Client, PairingRequest } from '$lib/api/v2/clients/client_pb';
@@ -10,6 +12,8 @@
 
 	let clients = $state<Client[]>([]);
 	let pairingRequests = $state<PairingRequest[]>([]);
+	// Store-managed clients by woodhouse client id, mapped to their store id.
+	let managed = $state<Record<string, string>>({});
 	let pendingPairing = $state<Record<string, boolean>>({});
 	let pendingClientAction = $state<Record<string, boolean>>({});
 
@@ -41,6 +45,13 @@
 			pairingConnected = update.connected;
 			pairingBackoff = update.backoff;
 			updateConnStatus();
+		})
+	);
+	onDestroy(
+		InstalledStore.subscribe((update) => {
+			const m: Record<string, string> = {};
+			for (const c of update.installed) m[c.woodhouseClientId || c.clientId] = c.clientId;
+			managed = m;
 		})
 	);
 	onDestroy(() => connStatus.reset());
@@ -197,6 +208,11 @@
 								<div class="text-xs text-muted-foreground font-mono">{client.id}</div>
 							</div>
 							<div class="flex items-center gap-2 text-xs">
+								{#if managed[client.id]}
+									<Badge variant="secondary" href="/settings/store/{encodeURIComponent(managed[client.id])}">
+										Installed from store
+									</Badge>
+								{/if}
 								<span class={client.online ? 'text-green-600' : 'text-muted-foreground'}>
 									{client.online ? 'Online' : 'Offline'}
 								</span>
@@ -208,24 +224,33 @@
 							</div>
 						</div>
 
-						<div class="flex gap-2">
-							<Button
-								class="cursor-pointer"
-								variant="outline"
-								disabled={!client.paired || pendingClientAction[client.id]}
-								onclick={() => handleUnpair(client)}
-							>
-								Unpair
-							</Button>
-							<Button
-								class="cursor-pointer"
-								variant="destructive"
-								disabled={pendingClientAction[client.id]}
-								onclick={() => handleForget(client)}
-							>
-								Forget
-							</Button>
-						</div>
+						{#if managed[client.id]}
+							<div class="flex items-center gap-2 text-sm">
+								<Button variant="outline" href="/settings/store/{encodeURIComponent(managed[client.id])}">
+									Manage in Client store
+								</Button>
+								<span class="text-xs text-muted-foreground">Uninstall it there to remove it.</span>
+							</div>
+						{:else}
+							<div class="flex gap-2">
+								<Button
+									class="cursor-pointer"
+									variant="outline"
+									disabled={!client.paired || pendingClientAction[client.id]}
+									onclick={() => handleUnpair(client)}
+								>
+									Unpair
+								</Button>
+								<Button
+									class="cursor-pointer"
+									variant="destructive"
+									disabled={pendingClientAction[client.id]}
+									onclick={() => handleForget(client)}
+								>
+									Forget
+								</Button>
+							</div>
+						{/if}
 
 						{#if client.description}
 							<p class="text-sm text-muted-foreground">{client.description}</p>

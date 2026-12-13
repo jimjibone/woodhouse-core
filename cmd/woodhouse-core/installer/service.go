@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jimjibone/log"
 	clientsapi "github.com/jimjibone/woodhouse-api/go/v2/clients"
@@ -76,6 +77,10 @@ func (DisabledService) RestartClient(context.Context, *clientsapi.RestartClientR
 
 func (DisabledService) ListInstalled(context.Context, *clientsapi.ListInstalledRequest) (*clientsapi.ListInstalledResponse, error) {
 	return nil, errDisabled
+}
+
+func (DisabledService) WatchInstalled(*clientsapi.WatchInstalledRequest, clientsapi.ClientInstallService_WatchInstalledServer) error {
+	return errDisabled
 }
 
 func (DisabledService) StreamLogs(*clientsapi.StreamLogsRequest, clientsapi.ClientInstallService_StreamLogsServer) error {
@@ -380,6 +385,8 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 }
 
 func (s *Service) ConfigureClient(ctx context.Context, req *clientsapi.ConfigureClientRequest) (*clientsapi.ConfigureClientResponse, error) {
+	ctx, cancel := detach(ctx)
+	defer cancel()
 	m := s.m
 	id := req.GetClientId()
 	c := m.installed(id)
@@ -428,7 +435,19 @@ func (m *Manager) update(id string, change func(*InstalledState)) (*InstalledSta
 	return c.clone(), nil
 }
 
+// detachTimeout bounds RPC work that carries on after the caller goes away.
+const detachTimeout = 2 * time.Minute
+
+// detach keeps a change going when the caller disconnects (a closed browser
+// tab), so a client is never left half uninstalled or half reconfigured.
+// Stopping a container can take its whole stop timeout.
+func detach(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), detachTimeout)
+}
+
 func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallRequest) (*clientsapi.UninstallResponse, error) {
+	ctx, cancel := detach(ctx)
+	defer cancel()
 	m := s.m
 	id := req.GetClientId()
 	data := req.GetData()
@@ -488,6 +507,8 @@ func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallReques
 // setRunning records whether the client should run and acts on it. With
 // restart, a running client is restarted.
 func (s *Service) setRunning(ctx context.Context, id string, running, restart bool) (*clientsapi.InstalledClient, error) {
+	ctx, cancel := detach(ctx)
+	defer cancel()
 	m := s.m
 	if m.installed(id) == nil {
 		return nil, notInstalled(id)
@@ -532,17 +553,24 @@ func (s *Service) RestartClient(ctx context.Context, req *clientsapi.RestartClie
 // --- Listing and logs.
 
 func (s *Service) ListInstalled(ctx context.Context, _ *clientsapi.ListInstalledRequest) (*clientsapi.ListInstalledResponse, error) {
-	want := s.m.desired()
+	return &clientsapi.ListInstalledResponse{Clients: s.m.listInstalled(ctx)}, nil
+}
+
+// listInstalled is the installed clients, by id, with their live containers.
+// It does not fail when the engine is unavailable: the clients are listed
+// with their container missing and the engine's error.
+func (m *Manager) listInstalled(ctx context.Context) []*clientsapi.InstalledClient {
+	want := m.desired()
 	ids := make([]string, 0, len(want))
 	for id := range want {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	resp := &clientsapi.ListInstalledResponse{}
+	out := make([]*clientsapi.InstalledClient, 0, len(ids))
 	for _, id := range ids {
-		resp.Clients = append(resp.Clients, s.m.view(ctx, want[id]))
+		out = append(out, m.view(ctx, want[id]))
 	}
-	return resp, nil
+	return out
 }
 
 // view is the client as reported over the API, with its live container.

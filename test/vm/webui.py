@@ -1,0 +1,162 @@
+# Webui stage: not a check that passes or fails on its own. It boots the VM,
+# serves a test-signed catalogue and runs core on rootless podman, then waits
+# while a browser elsewhere drives the webui through forwarded ports
+# (guest 4080 -> host 127.0.0.1:14080). Runs with common.py prepended.
+#
+# Control: write a command into the driver's shared dir on the host
+# ($XDG_RUNTIME_DIR/shared-xchg/cmd, /tmp/shared/cmd in the VM); the result
+# goes to out in the same dir.
+#   stop-engine | start-engine        podman and Docker off or on
+#   core-log                          core's journal into core.log
+#   core-stacks                       goroutine dump into core.log (stops core)
+#   disable-installer | enable-installer   restart core with installer.enabled
+#   stop                              end the stage
+
+CLIENT = "woodhouse-testclient"
+NONET = "woodhouse-testclient-nonet"
+RAKO = "woodhouse-rako"
+REPO = "localhost:5000/woodhouse/testclient"
+RAKO_REPO = "localhost:5000/woodhouse/woodhouse-rako"
+STAGE_HOURS = 6
+
+boot_vm()
+
+image_ref = push_image("/etc/testclient-image", REPO, "1")
+rako_ref = push_image("/etc/rako-image", RAKO_REPO, "0.1.1")
+
+# Every keyword of the settings form subset appears at least once.
+settings_schema = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["message"],
+    "properties": {
+        "message": {"type": "string", "title": "Message", "description": "Printed at start.",
+                    "default": "hello", "minLength": 1, "maxLength": 40},
+        "host": {"type": "string", "title": "Host", "format": "hostname"},
+        "address": {"type": "string", "title": "Address", "format": "ipv4"},
+        "address6": {"type": "string", "title": "IPv6 address", "format": "ipv6"},
+        "url": {"type": "string", "title": "URL", "format": "uri"},
+        "code": {"type": "string", "title": "Code", "pattern": "^[A-Z]{3}$"},
+        "mode": {"type": "string", "title": "Mode", "enum": ["fast", "slow"], "default": "fast"},
+        "count": {"type": "integer", "title": "Count", "minimum": 1, "maximum": 10, "default": 3},
+        "ratio": {"type": "number", "title": "Ratio", "minimum": 0, "maximum": 1},
+        "level": {"type": "integer", "title": "Level", "enum": [1, 2, 3]},
+        "debug": {"type": "boolean", "title": "Debug", "default": False},
+        "peers": {"type": "array", "title": "Peers", "uniqueItems": True, "minItems": 0, "maxItems": 4,
+                  "items": {"type": "string", "title": "Peer address", "format": "ipv4"}, "default": []},
+    },
+}
+
+
+def manifest(client_id, name, network, devices, schema):
+    return {
+        "id": client_id,
+        "name": name,
+        "kind": "bridge",
+        "description": f"{name} for the webui stage.",
+        "core_api": ">=2.0 <3",
+        "permissions": {"network": network, "devices": devices},
+        "config_schema": schema,
+        "companions": [],
+        "discover": {"usb": [], "mdns": [], "ssdp": []},
+    }
+
+
+def entry(client_id, ref, version, m):
+    return {
+        "id": client_id,
+        "versions": [{"version": version, "image": ref, "published": "2026-01-01T00:00:00Z", "manifest": m}],
+    }
+
+
+rako_manifest = json.loads(machine.succeed("cat /etc/rako-client.json"))
+
+publish_catalogue([
+    entry(CLIENT, image_ref, "1.0.0", manifest(
+        CLIENT, "Test client", "outbound",
+        [{"kind": "serial", "description": "Test serial port"}], settings_schema)),
+    entry(NONET, image_ref, "1.0.0", manifest(
+        NONET, "Test client without network", "none", [],
+        {"type": "object", "properties": {}})),
+    entry(RAKO, rako_ref, "0.1.1", rako_manifest),
+])
+
+start_core("podman", socket_in="default")
+login("podman")
+machine.log("stage ready: webui on host 127.0.0.1:14080, user admin")
+
+PODMAN_UNITS = "podman.socket podman.service"
+
+
+def user_systemctl(args):
+    return machine.succeed(f"systemctl --user -M woodhouse@ {args} 2>&1 || true")
+
+
+def set_installer(enabled):
+    d = f"{HOME}/core-podman"
+    # Core rewrites its config file as YAML, so it is built again here, as
+    # start_core builds it (podman found at its default socket).
+    cfg = {
+        "server": {"api-addr": ":4000", "web-addr": ":4080"},
+        "history": {"enabled": False},
+        "installer": {
+            "enabled": enabled,
+            "channel": "test",
+            "catalogue-url": "http://127.0.0.1:8088/channels/{channel}/index.json",
+            "trusted-keys": ["/srv/cat/keys/catalogue.pub"],
+            "reconcile-interval": "5s",
+        },
+    }
+    stop_core("podman")
+    machine.succeed("systemctl reset-failed core-podman || true")
+    as_wh(f"echo {shlex.quote(json.dumps(cfg))} > {d}/woodhouse.json")
+    machine.succeed(
+        f"systemd-run --collect --unit=core-podman --uid={UID} --gid={UID} "
+        f"-p WorkingDirectory={d} -E XDG_RUNTIME_DIR={RUNTIME} -E HOME={HOME} "
+        f"woodhouse-core --config {d}/woodhouse.json --config-dir {d}/db"
+    )
+    machine.wait_for_open_port(4000, timeout=60)
+    machine.wait_for_open_port(4080, timeout=60)
+
+
+machine.succeed("mkdir -p /tmp/shared && rm -f /tmp/shared/cmd")
+deadline = STAGE_HOURS * 3600
+waited = 0
+while waited < deadline:
+    # The driver runs commands with set -e, so the missing file must not
+    # fail the command.
+    _status, cmd = machine.execute("if [ -e /tmp/shared/cmd ]; then cat /tmp/shared/cmd; rm -f /tmp/shared/cmd; fi")
+    cmd = cmd.strip()
+    if not cmd:
+        machine.sleep(2)
+        waited += 2
+        continue
+    machine.log(f"stage command: {cmd}")
+    if cmd == "stop":
+        break
+    elif cmd == "stop-engine":
+        # Docker too: core would fall back to its socket.
+        out = user_systemctl(f"stop {PODMAN_UNITS}")
+        out += machine.succeed("systemctl stop docker.socket docker.service 2>&1 || true")
+    elif cmd == "start-engine":
+        out = user_systemctl("start podman.socket")
+        out += machine.succeed("systemctl start docker.socket 2>&1 || true")
+    elif cmd == "core-log":
+        machine.succeed("journalctl -u core-podman --no-pager -o short-precise > /tmp/shared/core.log")
+        out = "core.log written"
+    elif cmd == "core-stacks":
+        # SIGQUIT makes Go print every goroutine and exit.
+        machine.succeed("systemctl kill -s QUIT core-podman")
+        machine.sleep(3)
+        machine.succeed("journalctl -u core-podman --no-pager -o cat > /tmp/shared/core.log")
+        out = "stacks in core.log; core is stopped"
+    elif cmd == "disable-installer":
+        set_installer(False)
+        out = "installer disabled"
+    elif cmd == "enable-installer":
+        set_installer(True)
+        out = "installer enabled"
+    else:
+        out = f"unknown command {cmd!r}"
+    machine.succeed(f"echo {shlex.quote(out)} > /tmp/shared/out")

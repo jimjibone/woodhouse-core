@@ -36,11 +36,31 @@ enough space for the VM disk:
     nix build -L path:.#checks.x86_64-linux.live.driver
     TMPDIR=/path/with/space ./result/bin/nixos-test-driver
 
+## Webui stage
+
+`webui` boots the VM with a test catalogue (a stand-in client whose
+settings schema uses every keyword the settings form supports, one with
+network none, and the Rako bridge) and core on rootless podman, then waits up
+to six hours. Core's web port is forwarded to the host's 127.0.0.1:14080.
+Build the webui first (`npm run build` in `webui/`), since
+`build-bins.sh` embeds whatever `webui/build` holds.
+
+    nix build -L path:.#checks.x86_64-linux.webui.driver
+    TMPDIR=/path/with/space ./result/bin/nixos-test-driver
+
+From the machine with the browser: `ssh -L 14080:127.0.0.1:14080 <host>`,
+then open http://127.0.0.1:14080 and log in as `admin` with the password in
+`common.py`. To change the VM's state, write a command into the driver's
+shared dir on the host, `$XDG_RUNTIME_DIR/shared-xchg/cmd` (`stop-engine`,
+`start-engine`, `core-log`, `core-stacks`, `disable-installer`, `enable-installer`, `stop`); the result
+appears in `out` next to it.
+
 ## Files
 
 - `flake.nix`: the VM, the test images (stand-in client, Rako) and the checks.
 - `common.py`: helpers, prepended to each script by the flake.
-- `offline.py`, `pairing.py`, `live.py`: the test scripts.
+- `offline.py`, `pairing.py`, `live.py`: the test scripts; `webui.py`: the
+  webui stage.
 - `rako-client.json`: copy of `woodhouse-rako/woodhouse-client.json`, used as
   the Rako image's `io.woodhouse.client` label and its catalogue manifest.
   Refresh it when Rako's manifest changes.

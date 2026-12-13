@@ -1,0 +1,36 @@
+<script lang="ts">
+	import type { ClientPermissions } from '$lib/api/v2/clients/install_service_pb';
+
+	let { permissions }: { permissions: ClientPermissions | undefined } = $props();
+
+	const network = $derived.by(() => {
+		switch (permissions?.network) {
+			case 'outbound':
+				return 'Can make outgoing network connections (to the internet and your local network). Incoming connections are not allowed.';
+			case 'host':
+				return 'Shares the host network. It can see and use every network interface of the host, listen on any port and receive broadcasts.';
+			case 'none':
+			case '':
+			case undefined:
+				return 'No network access, apart from its private connection to core.';
+		}
+		return `Network access: ${permissions?.network}`;
+	});
+	const wide = $derived(permissions?.network === 'host');
+</script>
+
+<ul class="grid gap-2 text-sm">
+	<li class="flex gap-2">
+		<span class="font-medium">Network</span>
+		<span class={wide ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>{network}</span>
+	</li>
+	{#each permissions?.devices ?? [] as dev, i (i)}
+		<li class="flex gap-2">
+			<span class="font-medium">Device ({dev.kind})</span>
+			<span class="text-muted-foreground">{dev.description}</span>
+		</li>
+	{/each}
+	{#if (permissions?.devices ?? []).length === 0}
+		<li class="text-muted-foreground">No access to host devices.</li>
+	{/if}
+</ul>

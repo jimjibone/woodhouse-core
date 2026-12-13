@@ -110,9 +110,7 @@ func TestClientListenerLifecycle(t *testing.T) {
 		t.Fatal("cannot connect to the socket after install")
 	}
 	waitFor(t, "a connection", func() bool { return h.accepted() == 1 })
-	if h.fsrv.served() != 1 {
-		t.Errorf("served %d listeners", h.fsrv.served())
-	}
+	waitFor(t, "one listener", func() bool { return h.fsrv.served() == 1 })
 
 	// A vanished socket is recreated by reconcile.
 	if err := os.Remove(sock); err != nil {
@@ -122,9 +120,8 @@ func TestClientListenerLifecycle(t *testing.T) {
 	if !dialSock(sock) {
 		t.Fatal("cannot connect after reconcile")
 	}
-	if h.fsrv.served() != 2 {
-		t.Errorf("served %d listeners, want 2", h.fsrv.served())
-	}
+	// Serve runs in its own goroutine, so the dial can win the race.
+	waitFor(t, "a second listener", func() bool { return h.fsrv.served() == 2 })
 	// A socket that is there is left alone.
 	h.m.ReconcileAll(bg)
 	if h.fsrv.served() != 2 {

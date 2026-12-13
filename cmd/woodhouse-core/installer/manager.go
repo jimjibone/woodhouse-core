@@ -25,6 +25,15 @@ import (
 // each client's core_api constraint. Bump it with the client API.
 const CoreAPIVersion = "2.0.0"
 
+const (
+	// watchHeartbeat is how long WatchInstalled is quiet before it sends a
+	// heartbeat.
+	watchHeartbeat = 5 * time.Second
+	// watchProgress is the least time between WatchInstalled messages while
+	// a client is pulling, as progress changes with every engine event.
+	watchProgress = 500 * time.Millisecond
+)
+
 // stopTimeout is how long a container gets to stop before it is killed.
 const stopTimeoutSeconds = 10
 
@@ -91,6 +100,18 @@ type Manager struct {
 	info   engine.Info
 	engErr string
 
+	// changeMu guards changeCh. It is a leaf lock: nothing is taken while
+	// it is held, so changed may be called with any other lock held.
+	changeMu sync.Mutex
+	// changeCh is closed and replaced by each change to what ListInstalled
+	// would report; see changed.
+	changeCh chan struct{}
+	// watchHeartbeat is how long WatchInstalled is quiet before it sends a
+	// heartbeat; watchProgress is the least time between its messages while
+	// a client is pulling.
+	watchHeartbeat time.Duration
+	watchProgress  time.Duration
+
 	// reconcileMu serialises reconciles and the RPCs that change containers.
 	reconcileMu sync.Mutex
 }
@@ -140,6 +161,10 @@ func New(opts Options) (*Manager, error) {
 		status:       map[string]*clientStatus{},
 		stallTimeout: pullStallTimeout,
 		pulls:        map[string]*pull{},
+
+		changeCh:       make(chan struct{}),
+		watchHeartbeat: watchHeartbeat,
+		watchProgress:  watchProgress,
 	}
 	if m.now == nil {
 		m.now = time.Now
@@ -194,6 +219,7 @@ func (m *Manager) recordSerial(serial uint64) {
 
 // saveLocked writes the state. The caller holds mu.
 func (m *Manager) saveLocked() error {
+	m.changed()
 	return saveState(m.statePath, m.state)
 }
 
@@ -280,6 +306,7 @@ func (m *Manager) connect(ctx context.Context) {
 	}
 	log.Infof("installer: using %s %s at %s (rootless: %t)", info.Kind, info.Version, info.SocketPath, info.Rootless)
 	m.eng, m.info, m.engErr = eng, info, ""
+	m.changed()
 }
 
 // engine returns the connected engine, or nil.
@@ -295,6 +322,7 @@ func (m *Manager) dropEngine(err error) {
 	defer m.engMu.Unlock()
 	m.eng = nil
 	m.engErr = err.Error()
+	m.changed()
 }
 
 // requireEngine returns a working engine, trying to find one if needed, or
@@ -376,6 +404,8 @@ func (m *Manager) setError(id string, err error) {
 }
 
 func (m *Manager) statusLocked(id string) *clientStatus {
+	// Every caller changes the status, so it counts as a change.
+	m.changed()
 	st := m.status[id]
 	if st == nil {
 		st = &clientStatus{}
@@ -398,6 +428,9 @@ func (m *Manager) statusOf(id string) clientStatus {
 func (m *Manager) ReconcileAll(ctx context.Context) {
 	m.reconcileMu.Lock()
 	defer m.reconcileMu.Unlock()
+	// Containers may have changed (a crash) without anything here knowing,
+	// so every pass makes watchers look again.
+	defer m.changed()
 
 	if eng, _, _ := m.engine(); eng != nil {
 		if err := eng.Ping(ctx); err != nil {
@@ -455,6 +488,8 @@ func (m *Manager) reconcileAsync(id string) {
 }
 
 func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) error {
+	// The reconcile may have started, stopped or recreated the container.
+	defer m.changed()
 	// The container mounts the runtime dir, so it comes first.
 	waiting, err := false, m.reconcileRuntime(c)
 	if err == nil {
@@ -528,6 +563,7 @@ func (m *Manager) pullEvent(ref string, p *pull, ev engine.PullEvent) {
 	}
 	if p.prog.add(ev, m.now()) {
 		p.stall.Reset(m.stallTimeout)
+		m.changed()
 	}
 }
 
@@ -577,6 +613,17 @@ func (m *Manager) pull(ctx context.Context, eng engine.Engine, ref string, p *pu
 }
 
 func isUp(state string) bool { return state == "running" || state == "restarting" }
+
+// isStartable reports whether the engine will start a container in this
+// state. Other states (stopping, removing, paused, podman's "unknown" while
+// the container is locked) pass on their own; the next reconcile looks again.
+func isStartable(state string) bool {
+	switch state {
+	case "created", "exited", "stopped", "configured", "initialized":
+		return true
+	}
+	return false
+}
 
 // doReconcileClient reconciles one client. waiting is true if it started or
 // joined an image pull; the client is reconciled again when that ends.
@@ -642,9 +689,11 @@ func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info
 	adopted := list[keep]
 	up := isUp(adopted.State)
 	switch {
+	case c.DesiredRunning && !up && !isStartable(adopted.State):
+		log.Debugf("installer: %s: container is %q, starting it later", c.ClientID, adopted.State)
 	case c.DesiredRunning && !up:
 		if err := eng.StartContainer(ctx, adopted.ID); err != nil {
-			return false, fmt.Errorf("start: %w", err)
+			return false, fmt.Errorf("start (container %s): %w", adopted.State, err)
 		}
 	case c.DesiredRunning && restart:
 		if err := eng.RestartContainer(ctx, adopted.ID, stopTimeoutSeconds); err != nil {

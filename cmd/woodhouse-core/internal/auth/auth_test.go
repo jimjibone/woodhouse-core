@@ -200,7 +200,7 @@ func TestClientInstallServiceIsAdminOnlyUserMethod(t *testing.T) {
 	// containers on the host with its own token.
 	for _, rpc := range []string{
 		"GetEngineStatus", "GetCatalogue", "Install", "ConfigureClient", "Uninstall",
-		"StartClient", "StopClient", "RestartClient", "ListInstalled", "StreamLogs",
+		"StartClient", "StopClient", "RestartClient", "ListInstalled", "WatchInstalled", "StreamLogs",
 	} {
 		method := "/woodhouse.api.v2.clients.ClientInstallService/" + rpc
 		if !IsUserMethod(method) {

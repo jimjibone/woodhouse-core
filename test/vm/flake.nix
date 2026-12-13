@@ -148,6 +148,23 @@
         nodes.machine = node;
         testScript = script file;
       };
+      # The webui stage forwards core's ports to the host's loopback, for a
+      # browser reached through an ssh tunnel.
+      mkStage = name: file: pkgs.testers.runNixOSTest {
+        inherit name;
+        globalTimeout = 6 * 3600;
+        skipTypeCheck = true;
+        skipLint = true;
+        nodes.machine = { ... }: {
+          imports = [ node ];
+          networking.firewall.allowedTCPPorts = [ 4000 4080 ];
+          virtualisation.forwardPorts = [
+            { from = "host"; host.address = "127.0.0.1"; host.port = 14080; guest.port = 4080; }
+            { from = "host"; host.address = "127.0.0.1"; host.port = 14000; guest.port = 4000; }
+          ];
+        };
+        testScript = script file;
+      };
     in
     {
       checks.${system} = {
@@ -157,6 +174,9 @@
         # Needs internet: run the driver outside the build sandbox
         # (nix build .#checks.x86_64-linux.live.driver; ./result/bin/nixos-test-driver).
         live = mkTest "client-installer-live" ./live.py;
+        # Not a pass/fail check: a running stage for driving the webui;
+        # run its driver outside the sandbox (see README).
+        webui = mkStage "client-installer-webui" ./webui.py;
       };
     };
 }

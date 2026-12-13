@@ -467,3 +467,20 @@ func TestSpecHash(t *testing.T) {
 		t.Error("invalid config built")
 	}
 }
+
+func TestUninstallFinishesWhenCallerGoes(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	h.settle()
+
+	// The caller is gone before the call starts: the uninstall still
+	// happens in full.
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	if _, err := h.svc.Uninstall(ctx, &clientsapi.UninstallRequest{ClientId: exampleID, Data: clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_DELETE}); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.list()) != 0 || len(h.eng.byClient(exampleID)) != 0 {
+		t.Errorf("left installed: %v, containers %d", h.list(), len(h.eng.byClient(exampleID)))
+	}
+}

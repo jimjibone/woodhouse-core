@@ -565,3 +565,33 @@ func TestStopWithDeviceGone(t *testing.T) {
 		t.Errorf("container %s after stop with the device gone", c.state)
 	}
 }
+
+func TestReconcileWaitsForUnstartableState(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	c := h.eng.byClient(exampleID)[0]
+
+	// A container on its way somewhere (or locked, for podman) is left to
+	// it: starting it would fail.
+	for _, state := range []string{"stopping", "removing", "paused", "unknown"} {
+		h.eng.mu.Lock()
+		c.state = state
+		h.eng.mu.Unlock()
+		h.eng.clearCalls()
+		h.m.ReconcileAll(bg)
+		if got := h.eng.callsWith("start"); len(got) != 0 {
+			t.Errorf("%s: started: %v", state, got)
+		}
+		if st := h.m.statusOf(exampleID); st.err != "" {
+			t.Errorf("%s: error %q", state, st.err)
+		}
+	}
+	// Once it settles it is started.
+	h.eng.mu.Lock()
+	c.state = "stopped"
+	h.eng.mu.Unlock()
+	h.m.ReconcileAll(bg)
+	if c.state != "running" {
+		t.Errorf("state %s after it settled", c.state)
+	}
+}

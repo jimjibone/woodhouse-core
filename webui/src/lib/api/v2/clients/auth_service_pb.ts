@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file clients/auth_service.proto.
  */
 export const file_clients_auth_service: GenFile = /*@__PURE__*/
-  fileDesc("ChpjbGllbnRzL2F1dGhfc2VydmljZS5wcm90bxIYd29vZGhvdXNlLmFwaS52Mi5jbGllbnRzIqIBCgtQYWlyUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSEwoLY2xpZW50X25hbWUYAyABKAkSGgoSY2xpZW50X2Rlc2NyaXB0aW9uGAQgASgJEhYKDmNsaWVudF92ZXJzaW9uGAUgASgJEhUKDWNsaWVudF9wdWJrZXkYBiABKAwSFAoMY2xpZW50X25vbmNlGAcgASgMSgQIAhADUgRkYXRhIusBCgxQYWlyUmVzcG9uc2USOwoFc3RhdGUYASABKA4yLC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUGFpclJlc3BvbnNlLlN0YXRlEgwKBGRhdGEYAiABKAwSFQoNc2VydmVyX3B1YmtleRgDIAEoDBISCgpjb21taXRtZW50GAQgASgMEhQKDHNlcnZlcl9ub25jZRgFIAEoDCJPCgVTdGF0ZRINCglVbmRlZmluZWQQABILCgdQZW5kaW5nEAESDwoLS2V5RXhjaGFuZ2UQAhIKCgZSZXZlYWwQAxINCglDb25maXJtZWQQBCInCg5SZWZyZXNoUmVxdWVzdBIVCg1yZWZyZXNoX3Rva2VuGAEgASgJIj4KD1JlZnJlc2hSZXNwb25zZRIVCg1yZWZyZXNoX3Rva2VuGAEgASgJEhQKDGFjY2Vzc190b2tlbhgCIAEoCSImCg1Mb2dvdXRSZXF1ZXN0EhUKDXJlZnJlc2hfdG9rZW4YASABKAkiEAoOTG9nb3V0UmVzcG9uc2UiDQoLUGluZ1JlcXVlc3QiDgoMUGluZ1Jlc3BvbnNlMvwCCgtBdXRoU2VydmljZRJZCgRQYWlyEiUud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlBhaXJSZXF1ZXN0GiYud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlBhaXJSZXNwb25zZSgBMAESXgoHUmVmcmVzaBIoLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5SZWZyZXNoUmVxdWVzdBopLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5SZWZyZXNoUmVzcG9uc2USWwoGTG9nb3V0Eicud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxvZ291dFJlcXVlc3QaKC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuTG9nb3V0UmVzcG9uc2USVQoEUGluZxIlLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5QaW5nUmVxdWVzdBomLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5QaW5nUmVzcG9uc2VCPVo7Z2l0aHViLmNvbS9qaW1qaWJvbmUvd29vZGhvdXNlLWFwaS9nby92Mi9jbGllbnRzO2NsaWVudHNhcGliBnByb3RvMw");
+  fileDesc("ChpjbGllbnRzL2F1dGhfc2VydmljZS5wcm90bxIYd29vZGhvdXNlLmFwaS52Mi5jbGllbnRzIrcBCgtQYWlyUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSEwoLY2xpZW50X25hbWUYAyABKAkSGgoSY2xpZW50X2Rlc2NyaXB0aW9uGAQgASgJEhYKDmNsaWVudF92ZXJzaW9uGAUgASgJEhUKDWNsaWVudF9wdWJrZXkYBiABKAwSFAoMY2xpZW50X25vbmNlGAcgASgMEhMKC3Rva2VuX3Byb29mGAggASgMSgQIAhADUgRkYXRhIoACCgxQYWlyUmVzcG9uc2USOwoFc3RhdGUYASABKA4yLC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUGFpclJlc3BvbnNlLlN0YXRlEgwKBGRhdGEYAiABKAwSFQoNc2VydmVyX3B1YmtleRgDIAEoDBISCgpjb21taXRtZW50GAQgASgMEhQKDHNlcnZlcl9ub25jZRgFIAEoDBITCgt0b2tlbl9wcm9vZhgGIAEoDCJPCgVTdGF0ZRINCglVbmRlZmluZWQQABILCgdQZW5kaW5nEAESDwoLS2V5RXhjaGFuZ2UQAhIKCgZSZXZlYWwQAxINCglDb25maXJtZWQQBCInCg5SZWZyZXNoUmVxdWVzdBIVCg1yZWZyZXNoX3Rva2VuGAEgASgJIj4KD1JlZnJlc2hSZXNwb25zZRIVCg1yZWZyZXNoX3Rva2VuGAEgASgJEhQKDGFjY2Vzc190b2tlbhgCIAEoCSImCg1Mb2dvdXRSZXF1ZXN0EhUKDXJlZnJlc2hfdG9rZW4YASABKAkiEAoOTG9nb3V0UmVzcG9uc2UiDQoLUGluZ1JlcXVlc3QiDgoMUGluZ1Jlc3BvbnNlMvwCCgtBdXRoU2VydmljZRJZCgRQYWlyEiUud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlBhaXJSZXF1ZXN0GiYud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlBhaXJSZXNwb25zZSgBMAESXgoHUmVmcmVzaBIoLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5SZWZyZXNoUmVxdWVzdBopLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5SZWZyZXNoUmVzcG9uc2USWwoGTG9nb3V0Eicud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxvZ291dFJlcXVlc3QaKC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuTG9nb3V0UmVzcG9uc2USVQoEUGluZxIlLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5QaW5nUmVxdWVzdBomLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5QaW5nUmVzcG9uc2VCPVo7Z2l0aHViLmNvbS9qaW1qaWJvbmUvd29vZGhvdXNlLWFwaS9nby92Mi9jbGllbnRzO2NsaWVudHNhcGliBnByb3RvMw");
 
 /**
  * @generated from message woodhouse.api.v2.clients.PairRequest
@@ -57,6 +57,13 @@ export type PairRequest = Message<"woodhouse.api.v2.clients.PairRequest"> & {
    * @generated from field: bytes client_nonce = 7;
    */
   clientNonce: Uint8Array;
+
+  /**
+   * Install token proof; sent with client_nonce.
+   *
+   * @generated from field: bytes token_proof = 8;
+   */
+  tokenProof: Uint8Array;
 };
 
 /**
@@ -102,6 +109,13 @@ export type PairResponse = Message<"woodhouse.api.v2.clients.PairResponse"> & {
    * @generated from field: bytes server_nonce = 5;
    */
   serverNonce: Uint8Array;
+
+  /**
+   * Server proof of the install token (Confirmed).
+   *
+   * @generated from field: bytes token_proof = 6;
+   */
+  tokenProof: Uint8Array;
 };
 
 /**
@@ -278,6 +292,16 @@ export const AuthService: GenService<{
    *    further message with data = Encrypt(refresh token), each AES-256-GCM
    *    encrypted under the session key. On deny/timeout it returns
    *    PermissionDenied and sends nothing.
+   *
+   * Token variant: a client installed by core is given a single-use install
+   * token out of band. Steps 1 and 2 are the same. In step 3 the client also
+   * sends token_proof = HMAC-SHA256(K, "client" || T), where K is derived by
+   * HKDF from the ECDH secret with the token as salt, and T is a hash of the
+   * handshake transcript. The token itself is never sent. If the server
+   * accepts the proof it skips the user step (6 and 7), spends the token and
+   * sends Confirmed with token_proof = HMAC-SHA256(K, "server" || T), so the
+   * client knows the server holds the token. A bad proof returns
+   * PermissionDenied with no fallback to the SAS flow.
    *
    * @generated from rpc woodhouse.api.v2.clients.AuthService.Pair
    */

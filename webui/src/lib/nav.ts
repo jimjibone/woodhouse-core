@@ -4,6 +4,7 @@ import {
 	LayersIcon,
 	MapPinIcon,
 	SlidersHorizontalIcon,
+	StoreIcon,
 	UsersIcon
 } from '@lucide/svelte';
 
@@ -21,6 +22,7 @@ export type Dashboards = NavItem[];
 export const settingsNav: NavItem[] = [
 	{ name: 'General', url: '/settings/general', icon: SlidersHorizontalIcon },
 	{ name: 'Clients', url: '/settings/clients', icon: ChevronsLeftRightEllipsisIcon },
+	{ name: 'Client store', url: '/settings/store', icon: StoreIcon },
 	{ name: 'Users', url: '/settings/users', icon: UsersIcon },
 	{ name: 'Groups', url: '/settings/groups', icon: LayersIcon },
 	{ name: 'Zones', url: '/settings/zones', icon: MapPinIcon },
