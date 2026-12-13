@@ -11,7 +11,7 @@ sockets live in `/run/user/900/woodhouse/clients/<id>/`.
 |---|---|---|
 | `offline` | no | Install, configure, stop/start, adoption after a core restart, recreate after the container is removed, and uninstall (keep, delete, refused without a choice) on podman and Docker, with a stand-in client. Container settings: sandbox, read-only bind of the client dir at `/run/woodhouse`, `WOODHOUSE_CORE_ADDR` and `WOODHOUSE_PAIR_TOKEN_FILE`, `NetworkMode: none` for `network: none`, no host-gateway extra hosts. Client socket and `pair-token` (`whpt_` prefix) exist while installed, and the dir is gone after uninstall. |
 | `pairing` | no | The real Rako bridge image pairs itself with the install token and connects, with no pairing request shown. Container restart and core restart reconnect without a token; uninstall keeping data leaves the record and volume and a reinstall reconnects without a token; uninstall deleting data removes container, volume, client record and socket dir. Podman runs the full sequence; Docker runs install, pair and delete. |
-| `live` | yes | The real beta catalogue verifies with the built-in key; raw pull streams and pull progress against GHCR on both engines. |
+| `live` | yes | The real beta catalogue verifies with the built-in key; raw pull streams and pull progress against GHCR on both engines; the newest published Rako release pairs itself with the install token and connects. |
 
 ## Running
 

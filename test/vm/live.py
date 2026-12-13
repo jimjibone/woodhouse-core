@@ -9,6 +9,8 @@
 # 3. A copy of the beta channel with layer sizes backfilled (whcatalogue
 #    layers, signed with a test key) is served locally; rako is installed on
 #    podman and on Docker while ListInstalled is sampled for pull progress.
+# 4. The installed release pairs by itself with its install token and stays
+#    connected, then is uninstalled with its data deleted.
 
 CLIENT = "woodhouse-rako"
 BETA = "https://raw.githubusercontent.com/woodhouseio/woodhouse-catalogue/main/channels/beta/index.json"
@@ -47,7 +49,10 @@ with subtest("live beta catalogue verifies with the built-in key"):
     ids = {c["id"] for c in cat["clients"]}
     assert {"woodhouse-rako", "woodhouse-sonos"} <= ids, ids
     rako = next(c for c in cat["clients"] if c["id"] == CLIENT)
-    image = rako["versions"][0]["image"]
+    # Install picks the newest version.
+    newest = max(rako["versions"], key=lambda v: tuple(int(x) for x in v["version"].split(".")))
+    version, image = newest["version"], newest["image"]
+    machine.log(f"newest {CLIENT}: {version} {image}")
     stop_core("podman")
 
 # The amd64 layers of the image, from the registry.
@@ -91,10 +96,13 @@ with subtest("local beta copy with layers"):
     machine.succeed(f"curl -sf {BETA} -o /srv/cat/channels/beta/index.json")
     machine.succeed(f"curl -sf {BETA}.sig -o /srv/cat/channels/beta/index.json.sig")
     machine.succeed("whcatalogue keygen -dir /srv/cat/keys")
+    # Backfills any version that lacks layers; signing again with the test
+    # key covers a channel that needed none.
     machine.log(machine.succeed("whcatalogue layers -repo /srv/cat -channel beta -key /srv/cat/keys/catalogue.key 2>&1"))
+    machine.succeed("whcatalogue sign -repo /srv/cat -channel beta -key /srv/cat/keys/catalogue.key")
     machine.succeed("whcatalogue verify -pub /srv/cat/keys/catalogue.pub /srv/cat/channels/beta/index.json")
     idx = json.loads(machine.succeed("cat /srv/cat/channels/beta/index.json"))
-    v = next(c for c in idx["clients"] if c["id"] == CLIENT)["versions"][0]
+    v = next(v for v in next(c for c in idx["clients"] if c["id"] == CLIENT)["versions"] if v["version"] == version)
     got = [(l["digest"], l["size"]) for l in v["layers"]["linux/amd64"]]
     assert got == layers, (got, layers)
     machine.succeed("chmod -R a+rX /srv/cat")
@@ -113,7 +121,9 @@ for engine in ("podman", "docker"):
         cat = call_json(f"{engine}-local", "GetCatalogue", {"refresh": True})
         assert not get(cat, "lastError", "last_error"), cat
         samples = f"/tmp/samples-{engine}.jsonl"
-        call_json(f"{engine}-local", "Install", {"client_id": CLIENT, "accept_permissions": True})
+        since = int(machine.succeed("date +%s"))
+        call_json(f"{engine}-local", "Install", {"client_id": CLIENT, "accept_permissions": True,
+                                                 "config_json": '{"read_only": true}'})
         as_wh(
             f"for i in $(seq 1 1200); do "
             f"whctl -p {engine}-local call ClientInstallService/ListInstalled | jq -c '.clients[0].state' >> {samples}; "
@@ -138,5 +148,23 @@ for engine in ("podman", "docker"):
         late = [e for d, e in etas if e]
         assert late, "no ETA"
         assert max(late) < 400_000, f"ETA too high: {max(late)} ms"
+
+    with subtest(f"{version} pairs by itself on {engine}"):
+        def connected(_):
+            c = wh_clients(f"{engine}-local").get(CLIENT)
+            machine.log(f"{engine}: client {c}")
+            return bool(c and c.get("paired") and c.get("online")
+                        and int(get(c, "lastSeen", "last_seen", default=0)) >= since)
+        try:
+            retry(connected, 60)
+        except Exception:
+            machine.log(core_log(engine)[-6000:])
+            machine.log(logs(f"{engine}-local", CLIENT))
+            raise
+        machine.wait_until_succeeds(f"test ! -e {CLIENTS_DIR}/{CLIENT}/pair-token", timeout=60)
+        assert core_log(engine).count("approved by install token") == 1
+        assert not pairing_requests(f"{engine}-local")
+        out = logs(f"{engine}-local", CLIENT)
+        assert version in out, f"client log does not show version {version}"
         call(f"{engine}-local", "Uninstall", {"client_id": CLIENT, "data": "DATA_ON_UNINSTALL_DELETE"})
         stop_core(engine)
