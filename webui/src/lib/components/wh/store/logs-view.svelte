@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { LogStream } from '$lib/api/v2/clients/install_service_pb';
@@ -42,11 +42,19 @@
 		if (box && stick) box.scrollTop = box.scrollHeight;
 	};
 
-	$effect(() => {
-		// Re-run on a new client or a container restart.
-		void clientId;
-		void restartToken;
+	// The props are getters into the parent's client object, which is
+	// replaced by every installed-list message (heartbeats included). A
+	// derived string only changes when its value does, so the stream is only
+	// restarted on a new client or a container restart.
+	const streamKey = $derived(`${clientId}\n${restartToken}`);
 
+	$effect(() => {
+		void streamKey;
+		// Nothing the stream reads is a dependency: only streamKey is.
+		return untrack(() => follow(clientId));
+	});
+
+	const follow = (clientId: string) => {
 		const ctrl = new AbortController();
 		let pending: Line[] = [];
 		let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -113,7 +121,7 @@
 			ctrl.abort();
 			if (flushTimer !== undefined) clearTimeout(flushTimer);
 		};
-	});
+	};
 
 	const copy = async () => {
 		const text = lines.map((l) => (l.timeMs ? stamp(l.timeMs) + ' ' : '') + l.text).join('\n');
