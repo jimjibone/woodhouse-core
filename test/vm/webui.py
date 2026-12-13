@@ -86,13 +86,6 @@ start_core("podman", socket_in="default")
 login("podman")
 machine.log("stage ready: webui on host 127.0.0.1:14080, user admin")
 
-PODMAN_UNITS = "podman.socket podman.service"
-
-
-def user_systemctl(args):
-    return machine.succeed(f"systemctl --user -M woodhouse@ {args} 2>&1 || true")
-
-
 def set_installer(enabled):
     d = f"{HOME}/core-podman"
     # Core rewrites its config file as YAML, so it is built again here, as

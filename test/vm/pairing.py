@@ -139,6 +139,26 @@ def run_engine(engine, full):
             machine.succeed(f"test ! -e {CLIENT_DIR}/pair-token")
             assert pairing_requests(engine) == []
 
+        if SOCKET_IN[engine] == "default":
+            with subtest(f"{engine}: stays on its engine while that engine is down"):
+                # Docker still answers at its default socket; core must not
+                # recreate the client there.
+                sock = ENGINES[engine][0]
+                user_systemctl(f"stop {PODMAN_UNITS}")
+                restart_core(engine, socket_in=SOCKET_IN[engine])
+                st = call_json(engine, "GetEngineStatus")
+                assert not st.get("available"), st
+                assert sock in st.get("error", "") and "will not move" in st["error"], st
+                machine.sleep(12)  # Two reconcile intervals.
+                assert CLIENT not in container_names("docker"), container_names("docker")
+                user_systemctl("start podman.socket")
+                retry(lambda _: call_json(engine, "GetEngineStatus").get("available") is True, 60)
+                st = call_json(engine, "GetEngineStatus")
+                assert st.get("kind") == f"ENGINE_KIND_{engine.upper()}", st
+                wait_status(engine, CLIENT, "CONTAINER_STATUS_RUNNING")
+                assert state(engine, CLIENT)[1] == cid
+                assert CLIENT not in container_names("docker"), container_names("docker")
+
         with subtest(f"{engine}: uninstall keeping data, then reinstall"):
             call(engine, "Uninstall", {"client_id": CLIENT, "data": "DATA_ON_UNINSTALL_KEEP"})
             assert installed(engine, CLIENT) is None

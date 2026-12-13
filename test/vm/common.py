@@ -221,6 +221,14 @@ def restart_core(engine, **kw):
     start_core(engine, **kw)
 
 
+# The units serving podman's socket for the woodhouse user.
+PODMAN_UNITS = "podman.socket podman.service"
+
+
+def user_systemctl(args):
+    return machine.succeed(f"systemctl --user -M woodhouse@ {args} 2>&1 || true")
+
+
 def core_log(engine):
     return machine.succeed(f"journalctl -u core-{engine} --no-pager -o cat")
 

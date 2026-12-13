@@ -296,8 +296,21 @@ func (m *Manager) connect(ctx context.Context) {
 	if m.eng != nil {
 		return
 	}
-	eng, info, err := m.opener(ctx, m.cfg.ContainerSocket)
+	// The configured socket always wins. Otherwise the engine the clients
+	// were installed on is the only one tried. m.mu is never held while
+	// calling engine(), connect or dropEngine, so it nests inside engMu.
+	socket, pinned := m.cfg.ContainerSocket, false
+	if socket == "" {
+		m.mu.Lock()
+		socket = m.state.EngineSocket
+		m.mu.Unlock()
+		pinned = socket != ""
+	}
+	eng, info, err := m.opener(ctx, socket)
 	if err != nil {
+		if pinned {
+			err = fmt.Errorf("the installed clients run on the container engine at %s, which does not answer (%w); core will not move them to another engine; to move them, set installer.container-socket in core's config", socket, err)
+		}
 		if m.engErr != err.Error() {
 			log.Warnf("installer: no container engine: %s", err)
 		}
@@ -306,7 +319,27 @@ func (m *Manager) connect(ctx context.Context) {
 	}
 	log.Infof("installer: using %s %s at %s (rootless: %t)", info.Kind, info.Version, info.SocketPath, info.Rootless)
 	m.eng, m.info, m.engErr = eng, info, ""
+	m.pinEngine(info.SocketPath)
 	m.changed()
+}
+
+// pinEngine records the engine's socket when clients or kept data live on
+// it. It covers state from before pinning and a changed configured socket.
+func (m *Manager) pinEngine(socket string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.state.Clients) == 0 && len(m.state.Kept) == 0 {
+		return
+	}
+	if m.state.EngineSocket == socket {
+		return
+	}
+	prev := m.state.EngineSocket
+	m.state.EngineSocket = socket
+	if err := m.saveLocked(); err != nil {
+		m.state.EngineSocket = prev
+		log.Warnf("installer: save engine socket: %s", err)
+	}
 }
 
 // engine returns the connected engine, or nil.

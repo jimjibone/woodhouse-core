@@ -484,3 +484,141 @@ func TestUninstallFinishesWhenCallerGoes(t *testing.T) {
 		t.Errorf("left installed: %v, containers %d", h.list(), len(h.eng.byClient(exampleID)))
 	}
 }
+
+// openerRecorder fails with err while err is set, and records the sockets
+// it was asked for.
+type openerRecorder struct {
+	h       *harness
+	err     error
+	sockets []string
+}
+
+func (o *openerRecorder) open(ctx context.Context, configured string) (engine.Engine, engine.Info, error) {
+	o.sockets = append(o.sockets, configured)
+	if o.err != nil {
+		return nil, engine.Info{}, o.err
+	}
+	return o.h.eng, o.h.info, nil
+}
+
+func (h *harness) engineSocket() string {
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	return h.m.state.EngineSocket
+}
+
+func (h *harness) dropAndReconnect() {
+	h.m.dropEngine(context.Canceled)
+	h.m.connect(bg)
+}
+
+func TestInstallRecordsEnginePin(t *testing.T) {
+	h := ready(t)
+	if got := h.engineSocket(); got != "" {
+		t.Fatalf("pin before install = %q", got)
+	}
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	if got := h.engineSocket(); got != h.info.SocketPath {
+		t.Errorf("pin = %q, want %q", got, h.info.SocketPath)
+	}
+	// Persisted.
+	st, err := loadState(h.m.statePath)
+	if err != nil || st.EngineSocket != h.info.SocketPath {
+		t.Errorf("saved state = %+v, %v", st, err)
+	}
+}
+
+func TestPinnedEngineDoesNotFallBack(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	rec := &openerRecorder{h: h, err: context.DeadlineExceeded}
+	h.m.opener = rec.open
+	h.dropAndReconnect()
+
+	if len(rec.sockets) != 1 || rec.sockets[0] != h.info.SocketPath {
+		t.Fatalf("opener sockets = %v", rec.sockets)
+	}
+	st, _ := h.svc.GetEngineStatus(bg, &clientsapi.GetEngineStatusRequest{})
+	if st.Available {
+		t.Fatal("engine available")
+	}
+	for _, want := range []string{h.info.SocketPath, "container-socket", "will not move"} {
+		if !strings.Contains(st.Error, want) {
+			t.Errorf("error %q lacks %q", st.Error, want)
+		}
+	}
+	_, err := h.svc.Install(bg, &clientsapi.InstallRequest{ClientId: serialID, AcceptPermissions: true})
+	wantCode(t, err, codes.FailedPrecondition)
+	if err == nil || !strings.Contains(err.Error(), "container-socket") {
+		t.Errorf("install error = %v", err)
+	}
+	for _, s := range rec.sockets {
+		if s != h.info.SocketPath {
+			t.Errorf("opener asked for %q", s)
+		}
+	}
+}
+
+func TestConfiguredSocketOverridesPin(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	h.m.cfg.ContainerSocket = "/run/other.sock"
+	h.info.SocketPath = "/run/other.sock"
+	rec := &openerRecorder{h: h}
+	h.m.opener = rec.open
+	h.dropAndReconnect()
+
+	if len(rec.sockets) != 1 || rec.sockets[0] != "/run/other.sock" {
+		t.Fatalf("opener sockets = %v", rec.sockets)
+	}
+	if got := h.engineSocket(); got != "/run/other.sock" {
+		t.Errorf("pin = %q", got)
+	}
+}
+
+func TestPinAddedToStateFromBeforePinning(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	h.m.mu.Lock()
+	h.m.state.EngineSocket = ""
+	h.m.mu.Unlock()
+	rec := &openerRecorder{h: h}
+	h.m.opener = rec.open
+	h.dropAndReconnect()
+
+	if len(rec.sockets) != 1 || rec.sockets[0] != "" {
+		t.Fatalf("opener sockets = %v", rec.sockets)
+	}
+	if got := h.engineSocket(); got != h.info.SocketPath {
+		t.Errorf("pin = %q", got)
+	}
+}
+
+func TestNoPinWithoutClients(t *testing.T) {
+	h := ready(t)
+	h.m.connect(bg)
+	if got := h.engineSocket(); got != "" {
+		t.Errorf("pin = %q", got)
+	}
+}
+
+func TestUninstallClearsPin(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		h := ready(t)
+		h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+		data := clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_DELETE
+		if keep {
+			data = clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_KEEP
+		}
+		if _, err := h.svc.Uninstall(bg, &clientsapi.UninstallRequest{ClientId: exampleID, Data: data}); err != nil {
+			t.Fatal(err)
+		}
+		got := h.engineSocket()
+		if keep && got != h.info.SocketPath {
+			t.Errorf("keep: pin = %q, want kept", got)
+		}
+		if !keep && got != "" {
+			t.Errorf("delete: pin = %q, want cleared", got)
+		}
+	}
+}

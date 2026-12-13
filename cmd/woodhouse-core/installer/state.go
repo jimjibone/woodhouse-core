@@ -23,6 +23,10 @@ type State struct {
 	// woodhouse client id. A reinstall as the same woodhouse client picks
 	// up its volume and credentials instead of taking the client over.
 	Kept map[string]string `json:"kept,omitempty"`
+	// EngineSocket is the socket of the engine the installed clients and
+	// kept volumes live on. While set and no socket is configured, it is
+	// the only socket tried.
+	EngineSocket string `json:"engine_socket,omitempty"`
 }
 
 // InstalledState is one installed client.

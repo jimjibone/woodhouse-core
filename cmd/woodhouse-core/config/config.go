@@ -55,7 +55,8 @@ type HistoryRetentionConfig struct {
 type InstallerConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// ContainerSocket is the container engine's unix socket. Empty means
-	// look for rootless podman, then Docker.
+	// the engine installed clients live on, or with none installed, look
+	// for rootless podman, then Docker.
 	ContainerSocket string `yaml:"container-socket"`
 	// Channel is the catalogue channel to follow.
 	Channel string `yaml:"channel"`

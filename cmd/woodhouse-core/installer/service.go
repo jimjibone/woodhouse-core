@@ -346,10 +346,13 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 		}
 	}
 	m.state.Clients[id] = c
+	prevSocket := m.state.EngineSocket
+	m.state.EngineSocket = info.SocketPath
 	keptAs, wasKept := m.state.Kept[id]
 	delete(m.state.Kept, id)
 	if err := m.saveLocked(); err != nil {
 		delete(m.state.Clients, id)
+		m.state.EngineSocket = prevSocket
 		if wasKept {
 			m.state.Kept[id] = keptAs
 		}
@@ -367,6 +370,9 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 			m.mu.Lock()
 			delete(m.state.Clients, id)
 			delete(m.status, id)
+			if len(m.state.Clients) == 0 && len(m.state.Kept) == 0 {
+				m.state.EngineSocket = ""
+			}
 			_ = m.saveLocked()
 			m.mu.Unlock()
 			return nil, status.Errorf(codes.Internal, "revoke client %q: %s", wid, err)
@@ -494,6 +500,9 @@ func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallReques
 		m.state.Kept[id] = c.WoodhouseClientID
 	} else {
 		delete(m.state.Kept, id)
+	}
+	if len(m.state.Clients) == 0 && len(m.state.Kept) == 0 {
+		m.state.EngineSocket = ""
 	}
 	err = m.saveLocked()
 	m.mu.Unlock()
