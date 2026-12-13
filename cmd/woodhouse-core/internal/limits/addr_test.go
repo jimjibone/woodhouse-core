@@ -28,3 +28,15 @@ func TestPeerAddr_NoPeerReturnsZero(t *testing.T) {
 		t.Fatalf("expected a zero addr for a context with no peer, got %s", addr.String())
 	}
 }
+
+type unixLikeAddr struct{}
+
+func (unixLikeAddr) Network() string { return "unix" }
+func (unixLikeAddr) String() string  { return "client:example-client" }
+
+func TestPeerAddr_UnixPeerIsZero(t *testing.T) {
+	ctx := peer.NewContext(context.Background(), &peer.Peer{Addr: unixLikeAddr{}})
+	if addr := PeerAddr(ctx); addr.IsValid() {
+		t.Fatalf("expected the zero addr for a unix peer, got %s", addr)
+	}
+}

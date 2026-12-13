@@ -1,0 +1,162 @@
+{
+  description = "client installer VM tests: core installs clients via rootless podman and Docker";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/64ac961a07ffd23b52f06ae9f6e6fc84dad7906e";
+
+  # Binaries are built by ./build-bins.sh into ./bin before the flake is used.
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+
+      # Stand-in client: records boots in /data, prints what the sandbox
+      # gives it, then idles.
+      clientScript = pkgs.writeTextFile {
+        name = "testclient";
+        executable = true;
+        destination = "/bin/testclient";
+        text = ''
+          #!/bin/sh
+          n=$(cat /data/boots 2>/dev/null || echo 0)
+          n=$((n+1))
+          echo "$n" > /data/boots
+          echo "boots=$n"
+          echo "args=$*"
+          echo "id=$WOODHOUSE_CLIENT_ID"
+          echo "addr=$WOODHOUSE_CORE_ADDR"
+          echo "pairfile=$WOODHOUSE_PAIR_TOKEN_FILE"
+          echo "config=$WOODHOUSE_CLIENT_CONFIG"
+          if [ -r "$WOODHOUSE_PAIR_TOKEN_FILE" ]; then
+            echo "token_prefix=$(head -c 5 "$WOODHOUSE_PAIR_TOKEN_FILE")"
+          else
+            echo "token_prefix=none"
+          fi
+          if [ -S /run/woodhouse/core.sock ]; then echo sock=present; else echo sock=missing; fi
+          if touch /run/woodhouse/probe 2>/dev/null; then echo runmount=rw; else echo runmount=ro; fi
+          echo "uid=$(id -u) gid=$(id -g)"
+          grep CapEff /proc/self/status
+          grep NoNewPrivs /proc/self/status
+          if touch /rootfs-probe 2>/dev/null; then echo rootfs=rw; else echo rootfs=ro; fi
+          if [ -e /dev/ttyS1 ]; then
+            if (echo x > /dev/ttyS1) 2>/dev/null; then echo serial=ok; else echo serial=denied; fi
+          fi
+          echo ready
+          exec sleep 2147483647
+        '';
+      };
+      testImage = pkgs.dockerTools.buildLayeredImage {
+        name = "testclient";
+        tag = "1";
+        contents = [ pkgs.pkgsStatic.busybox clientScript ];
+        extraCommands = ''
+          mkdir -p data tmp
+          chmod 1777 tmp
+        '';
+        fakeRootCommands = ''
+          chown 65532:65532 data
+          chmod 0755 data
+        '';
+        config = {
+          Entrypoint = [ "/bin/testclient" ];
+          Cmd = [ "--store" "/data" ];
+          User = "65532:65532";
+        };
+      };
+
+      # The real Rako bridge, packaged like its Dockerfile does: binary at /,
+      # /data owned by the sandbox user, the manifest in a label. The
+      # manifest is a copy of woodhouse-rako/woodhouse-client.json.
+      rakoManifest = builtins.toJSON (builtins.fromJSON (builtins.readFile ./rako-client.json));
+      rakoImage = pkgs.dockerTools.buildLayeredImage {
+        name = "woodhouse-rako";
+        tag = "0.1.1";
+        extraCommands = ''
+          cp ${./bin/woodhouse-rako} woodhouse-rako
+          chmod 0755 woodhouse-rako
+          mkdir -p data
+        '';
+        fakeRootCommands = ''
+          chown 65532:65532 data
+          chmod 0755 data
+        '';
+        config = {
+          Entrypoint = [ "/woodhouse-rako" ];
+          Cmd = [ "--store" "/data" ];
+          User = "65532:65532";
+          Labels = { "io.woodhouse.client" = rakoManifest; };
+        };
+      };
+
+      bins = pkgs.runCommand "installer-test-bins" { } ''
+        mkdir -p $out/bin
+        cp ${./bin/woodhouse-core} $out/bin/woodhouse-core
+        cp ${./bin/whctl} $out/bin/whctl
+        cp ${./bin/whcatalogue} $out/bin/whcatalogue
+        chmod +x $out/bin/*
+      '';
+
+      node = { config, pkgs, lib, ... }: {
+        virtualisation.memorySize = 3072;
+        virtualisation.diskSize = 6144;
+        virtualisation.cores = 2;
+        virtualisation.qemu.options = [ "-chardev" "null,id=tserial" "-serial" "chardev:tserial" ];
+
+        users.groups.woodhouse.gid = 900;
+        users.users.woodhouse = {
+          isSystemUser = true;
+          uid = 900;
+          group = "woodhouse";
+          extraGroups = [ "dialout" "docker" ];
+          home = "/var/lib/woodhouse";
+          createHome = true;
+          shell = pkgs.bash;
+          subUidRanges = [ { startUid = 100000; count = 65536; } ];
+          subGidRanges = [ { startGid = 100000; count = 65536; } ];
+          linger = true;
+        };
+
+        virtualisation.podman.enable = true;
+        virtualisation.docker.enable = true;
+        virtualisation.containers.registries.insecure = [ "localhost:5000" ];
+        systemd.user.sockets.podman.wantedBy = [ "sockets.target" ];
+        systemd.user.services.podman-restart.wantedBy = [ "default.target" ];
+
+        services.dockerRegistry = {
+          enable = true;
+          listenAddress = "127.0.0.1";
+          port = 5000;
+        };
+
+        services.udev.extraRules = ''
+          KERNEL=="ttyS1", GROUP="dialout", MODE="0660"
+        '';
+
+        environment.systemPackages = [ bins pkgs.skopeo pkgs.jq pkgs.python3 pkgs.curl ];
+        environment.etc."testclient-image".source = testImage;
+        environment.etc."rako-image".source = rakoImage;
+        environment.etc."rako-client.json".source = ./rako-client.json;
+        environment.etc."installer-test/policy.json".text = builtins.toJSON {
+          default = [ { type = "insecureAcceptAnything"; } ];
+        };
+      };
+
+      # common.py is prepended to each script.
+      script = name: builtins.readFile ./common.py + "\n" + builtins.readFile name;
+      mkTest = name: file: pkgs.testers.runNixOSTest {
+        inherit name;
+        skipTypeCheck = true;
+        skipLint = true;
+        nodes.machine = node;
+        testScript = script file;
+      };
+    in
+    {
+      checks.${system} = {
+        offline = mkTest "client-installer-offline" ./offline.py;
+        # Real Rako bridge pairing itself through the client socket; no internet.
+        pairing = mkTest "client-installer-pairing" ./pairing.py;
+        # Needs internet: run the driver outside the build sandbox
+        # (nix build .#checks.x86_64-linux.live.driver; ./result/bin/nixos-test-driver).
+        live = mkTest "client-installer-live" ./live.py;
+      };
+    };
+}

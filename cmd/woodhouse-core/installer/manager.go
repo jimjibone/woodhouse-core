@@ -17,6 +17,7 @@ import (
 	"github.com/jimjibone/log"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/config"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/pairtoken"
 	"github.com/woodhouseio/woodhouse-sign/sign"
 )
 
@@ -37,8 +38,13 @@ type Options struct {
 	// in the installer directory inside it.
 	ConfigDir string
 	Config    config.InstallerConfig
-	// APIAddr is core's API listen address, for the port containers dial.
-	APIAddr string
+	// Server serves each client's socket; it is the same server as the TCP
+	// API, so it has the same credentials, interceptors and services.
+	Server Server
+	// Tokens are the install tokens shared with the pairing service.
+	Tokens *pairtoken.Store
+	// Pairing reports and ends clients' credentials.
+	Pairing Pairing
 	// Keys are the trusted catalogue keys.
 	Keys   []*sign.PublicKey
 	Opener Opener
@@ -50,7 +56,10 @@ type Options struct {
 type Manager struct {
 	cfg         config.InstallerConfig
 	instanceID  string
-	apiPort     string
+	runtimeDir  string
+	server      Server
+	tokens      *pairtoken.Store
+	pairing     Pairing
 	memoryLimit int64
 	pidsLimit   int64
 	statePath   string
@@ -68,6 +77,11 @@ type Manager struct {
 	status map[string]*clientStatus
 	// pulls are the image pulls in flight, by image ref.
 	pulls map[string]*pull
+	// rtMu guards listeners and closed. It is never held across engine calls.
+	rtMu      sync.Mutex
+	listeners map[string]*clientListener // By catalogue id.
+	closed    bool
+	serveWG   sync.WaitGroup // The listeners being served.
 	// stallTimeout is how long a pull may go without progress.
 	stallTimeout time.Duration
 
@@ -90,9 +104,19 @@ type clientStatus struct {
 // New loads the desired state and the cached catalogue. It does no network
 // or engine work; see Run.
 func New(opts Options) (*Manager, error) {
+	if opts.Server == nil || opts.Tokens == nil || opts.Pairing == nil {
+		return nil, errors.New("installer needs a server, install tokens and pairing")
+	}
 	dir := filepath.Join(opts.ConfigDir, "installer")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create installer dir: %w", err)
+	}
+	runtimeDir := resolveRuntimeDir(opts.Config.RuntimeDir, os.Getenv("XDG_RUNTIME_DIR"), os.Getenv("RUNTIME_DIRECTORY"), dir)
+	if err := checkSocketPath(runtimeDir, maxClientIDLen); err != nil {
+		return nil, err
+	}
+	if err := prepareRuntimeDir(runtimeDir); err != nil {
+		return nil, fmt.Errorf("create runtime dir: %w", err)
 	}
 	statePath := filepath.Join(dir, "state.json")
 	state, err := loadState(statePath)
@@ -102,7 +126,11 @@ func New(opts Options) (*Manager, error) {
 	m := &Manager{
 		cfg:          opts.Config,
 		instanceID:   state.InstanceID,
-		apiPort:      corePort(opts.APIAddr),
+		runtimeDir:   runtimeDir,
+		server:       opts.Server,
+		tokens:       opts.Tokens,
+		pairing:      opts.Pairing,
+		listeners:    map[string]*clientListener{},
 		memoryLimit:  opts.Config.MemoryBytes(),
 		pidsLimit:    opts.Config.PidsLimit,
 		statePath:    statePath,
@@ -143,6 +171,7 @@ func New(opts Options) (*Manager, error) {
 func (m *Manager) Close() {
 	m.cancel()
 	m.wg.Wait()
+	m.closeListeners()
 }
 
 func (m *Manager) highestSerial() uint64 {
@@ -168,9 +197,22 @@ func (m *Manager) saveLocked() error {
 	return saveState(m.statePath, m.state)
 }
 
-// Run refreshes the catalogue and reconciles on startup and on their
-// intervals until ctx ends or the manager is closed.
+// startListeners serves the sockets of the installed clients. It needs the
+// server to have its services registered, so it is not done by New.
+func (m *Manager) startListeners() {
+	for _, c := range m.desired() {
+		if err := m.ensureListener(c); err != nil {
+			log.Warnf("installer: %s: %s", c.ClientID, err)
+		}
+	}
+}
+
+// Run serves the clients' sockets, refreshes the catalogue and reconciles on
+// startup and on their intervals until ctx ends or the manager is closed.
+// The server must have its services registered first.
 func (m *Manager) Run(ctx context.Context) {
+	m.startListeners()
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(m.bg, cancel)()
@@ -413,7 +455,11 @@ func (m *Manager) reconcileAsync(id string) {
 }
 
 func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) error {
-	waiting, err := m.doReconcileClient(ctx, eng, info, c, restart)
+	// The container mounts the runtime dir, so it comes first.
+	waiting, err := false, m.reconcileRuntime(c)
+	if err == nil {
+		waiting, err = m.doReconcileClient(ctx, eng, info, c, restart)
+	}
 	if waiting {
 		// The pull owns the status until it ends.
 		return nil

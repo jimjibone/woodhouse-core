@@ -7,10 +7,12 @@ import (
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/clients"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/core"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/auth"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/clientsock"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/users"
 	"github.com/jimjibone/woodhouse-core/shared/stores"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 )
 
@@ -168,6 +170,31 @@ func TestAuthorize_ValidPairedClientToken(t *testing.T) {
 	}
 	if ctx.Value("claims") == nil {
 		t.Errorf("expected claims in context")
+	}
+}
+
+func TestAuthorize_ClientSocketBinding(t *testing.T) {
+	interceptor, _, clientManager, _, clientJwtManager := newTestInterceptor(t)
+
+	const clientID = "client-1"
+	if err := clientManager.UpdateClient(&core.Client{ID: clientID, Paired: true}); err != nil {
+		t.Fatalf("failed to create client: %s", err)
+	}
+	td, err := clientJwtManager.GenerateTokens(clientID)
+	if err != nil {
+		t.Fatalf("failed to generate tokens: %s", err)
+	}
+
+	onSocket := func(sockClient string) context.Context {
+		return peer.NewContext(ctxWithToken(td.AccessToken), &peer.Peer{Addr: clientsock.Addr{ClientID: sockClient}})
+	}
+
+	if _, _, err := interceptor.authorize(onSocket(clientID), testClientMethod); err != nil {
+		t.Errorf("own socket: %s", err)
+	}
+	_, _, err = interceptor.authorize(onSocket("client-2"), testClientMethod)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("another client's socket: expected PermissionDenied, got: %v", err)
 	}
 }
 

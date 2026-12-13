@@ -27,6 +27,7 @@ import (
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/auth"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/limits"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/pairtoken"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/yamlfile"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/local"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/system"
@@ -202,6 +203,10 @@ func main() {
 			// source IP; this supports ~20 bridges per IP with headroom.
 			pingLimits := limits.NewIPRate(limits.IPRateConfig{PerMin: 240, Burst: 60})
 			clientAuthService := clients.NewAuthService(certManager, clientJwtManager, clientManager, pairLimits, pingLimits)
+			// Install tokens for clients installed by core. The installer
+			// issues them and shares this store with the pairing service.
+			pairTokens := pairtoken.New()
+			clientAuthService.SetPairTokens(pairTokens)
 
 			deviceManager, err := core.NewDeviceManager(store)
 			if err != nil {
@@ -336,39 +341,6 @@ func main() {
 				}
 			}
 
-			// The client installer is not essential either; see
-			// installer.DisabledService.
-			var installerServer clientsapi.ClientInstallServiceServer = installer.DisabledService{}
-			if installerConfig := config.LoadedConfig.Installer; !installerConfig.Enabled {
-				log.Infof("client installer is disabled")
-			} else {
-				if socket := args.String("container-socket"); socket != "" {
-					installerConfig.ContainerSocket = socket
-				}
-				keys, err := installer.LoadTrustedKeys(installerConfig.TrustedKeys)
-				if err != nil {
-					log.Errorf("client installer is unavailable: %s", err)
-				} else {
-					installerManager, err := installer.New(installer.Options{
-						ConfigDir: paths.AbsPathify(args.Path("config-dir")),
-						Config:    installerConfig,
-						APIAddr:   config.LoadedConfig.Server.ApiAddr,
-						Keys:      keys,
-					})
-					if err != nil {
-						log.Errorf("client installer is unavailable: %s", err)
-					} else {
-						defer installerManager.Close()
-						go installerManager.Run(ctx)
-						installerServer = installer.NewService(installerManager)
-					}
-				}
-			}
-
-			// Create services.
-			clientService := clients.NewClientService(deviceManager, clientManager, clientJwtManager)
-			userService := users.NewUserService(deviceManager, favoritesManager, groupManager, zoneManager, notificationManager, userManager, inviteManager, clientManager, settingsManager, clientJwtManager, userJwtManager)
-
 			// Create the gRPC server.
 			creds := credentials.NewServerTLSFromCert(certManager.Cert())
 			authInterceptor := NewAuthInterceptor(clientJwtManager, userJwtManager, clientManager, userManager)
@@ -384,6 +356,46 @@ func main() {
 				grpc.ChainUnaryInterceptor(schemaInterceptor.Unary(), authInterceptor.Unary()),
 				grpc.ChainStreamInterceptor(schemaInterceptor.Stream(), authInterceptor.Stream()),
 			)
+
+			// The client installer is not essential either; see
+			// installer.DisabledService.
+			var installerServer clientsapi.ClientInstallServiceServer = installer.DisabledService{}
+			startInstaller := func() {}
+			if installerConfig := config.LoadedConfig.Installer; !installerConfig.Enabled {
+				log.Infof("client installer is disabled")
+			} else {
+				if socket := args.String("container-socket"); socket != "" {
+					installerConfig.ContainerSocket = socket
+				}
+				keys, err := installer.LoadTrustedKeys(installerConfig.TrustedKeys)
+				if err != nil {
+					log.Errorf("client installer is unavailable: %s", err)
+				} else {
+					installerManager, err := installer.New(installer.Options{
+						ConfigDir: paths.AbsPathify(args.Path("config-dir")),
+						Config:    installerConfig,
+						// The same server as the TCP API serves each
+						// client's socket.
+						Server:  server,
+						Tokens:  pairTokens,
+						Pairing: clients.NewLifecycle(clientManager, clientJwtManager, deviceManager),
+						Keys:    keys,
+					})
+					if err != nil {
+						log.Errorf("client installer is unavailable: %s", err)
+					} else {
+						defer installerManager.Close()
+						// Run serves the client sockets, so it starts once the
+						// services are registered.
+						startInstaller = func() { go installerManager.Run(ctx) }
+						installerServer = installer.NewService(installerManager)
+					}
+				}
+			}
+
+			// Create services.
+			clientService := clients.NewClientService(deviceManager, clientManager, clientJwtManager)
+			userService := users.NewUserService(deviceManager, favoritesManager, groupManager, zoneManager, notificationManager, userManager, inviteManager, clientManager, settingsManager, clientJwtManager, userJwtManager)
 
 			// Register services.
 			clientsapi.RegisterAuthServiceServer(server, clientAuthService)
@@ -414,6 +426,8 @@ func main() {
 			// debugging tools.
 			// log.Warnf("gRPC server reflection enabled: the API schema is readable by any peer that completes TLS")
 			// reflection.Register(server)
+
+			startInstaller()
 
 			// Run the gRPC server.
 			serverErr := make(chan error, 1)

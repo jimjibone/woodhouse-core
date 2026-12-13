@@ -8,6 +8,7 @@ import (
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/clients"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/core"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/auth"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/clientsock"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/users"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -140,6 +141,11 @@ func (interceptor *AuthInterceptor) authorize(ctx context.Context, method string
 	claims, err := interceptor.clients.VerifyAccessToken(accessToken)
 	if err != nil {
 		return "", nil, status.Errorf(codes.Unauthenticated, "client access token is invalid: %v", err)
+	}
+
+	// On a client's own socket the token must belong to that client.
+	if sockID, ok := clientsock.ClientFromContext(ctx); ok && sockID != claims.ClientID {
+		return claims.ClientID, nil, status.Error(codes.PermissionDenied, "client id does not match this socket")
 	}
 
 	c := interceptor.clientManager.FindClient(claims.ClientID)

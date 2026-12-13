@@ -115,3 +115,23 @@ func TestParseByteSize(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallerRuntimeDir(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "woodhouse.yaml")
+	if err := os.WriteFile(path, []byte("installer:\n  runtime-dir: /run/example\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := defaultConfig
+	if err := yamlfile.LoadFile(&cfg, path); err != nil {
+		t.Fatalf("LoadFile: %s", err)
+	}
+	if err := cfg.Installer.Verify(); err != nil {
+		t.Fatalf("Verify: %s", err)
+	}
+	if cfg.Installer.RuntimeDir != "/run/example" {
+		t.Errorf("runtime dir = %q", cfg.Installer.RuntimeDir)
+	}
+	if defaultConfig.Installer.RuntimeDir != "" {
+		t.Errorf("default runtime dir = %q", defaultConfig.Installer.RuntimeDir)
+	}
+}

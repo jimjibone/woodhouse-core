@@ -72,6 +72,10 @@ type InstallerConfig struct {
 	// number with a unit such as "256MiB".
 	MemoryLimit string `yaml:"memory-limit"`
 	PidsLimit   int64  `yaml:"pids-limit"`
+	// RuntimeDir holds the per-client sockets and pair tokens. Empty means
+	// $XDG_RUNTIME_DIR/woodhouse, else $RUNTIME_DIRECTORY, else the
+	// installer directory's "run".
+	RuntimeDir string `yaml:"runtime-dir"`
 }
 
 const (

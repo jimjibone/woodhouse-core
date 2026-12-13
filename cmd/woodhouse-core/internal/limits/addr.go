@@ -15,7 +15,7 @@ import (
 // which populates the peer from the underlying http.Request.RemoteAddr.
 //
 // A zero netip.Addr is returned when the peer address can't be
-// determined; callers should treat that as sharing a single bucket
+// determined, which includes unix socket peers; callers should treat that as sharing a single bucket
 // rather than bypassing the limit, never as a free pass.
 //
 // No proxy headers (X-Forwarded-For etc.) are consulted: they're

@@ -19,14 +19,21 @@ type State struct {
 	// Serials is the highest catalogue serial ever accepted, per channel.
 	Serials map[string]uint64          `json:"serials"`
 	Clients map[string]*InstalledState `json:"clients"`
+	// Kept are clients uninstalled with their data kept: catalogue id ->
+	// woodhouse client id. A reinstall as the same woodhouse client picks
+	// up its volume and credentials instead of taking the client over.
+	Kept map[string]string `json:"kept,omitempty"`
 }
 
 // InstalledState is one installed client.
 type InstalledState struct {
 	ClientID string `json:"client_id"`
-	Name     string `json:"name"`
-	Kind     string `json:"kind"`
-	Version  string `json:"version"`
+	// WoodhouseClientID is the id the client has in core; the catalogue id
+	// unless the install set another.
+	WoodhouseClientID string `json:"woodhouse_client_id"`
+	Name              string `json:"name"`
+	Kind              string `json:"kind"`
+	Version           string `json:"version"`
 	// Image is the digest-pinned reference.
 	Image string `json:"image"`
 	// Manifest is kept so the container can be rebuilt without the
@@ -67,6 +74,11 @@ func loadState(path string) (State, error) {
 	}
 	if s.Clients == nil {
 		s.Clients = map[string]*InstalledState{}
+	}
+	for id, c := range s.Clients {
+		if c.WoodhouseClientID == "" {
+			c.WoodhouseClientID = id
+		}
 	}
 	return s, nil
 }

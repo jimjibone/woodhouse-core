@@ -3,8 +3,10 @@ package installer
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/config"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
+	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/pairtoken"
 	wcat "github.com/woodhouseio/woodhouse-sign/catalogue"
 	"github.com/woodhouseio/woodhouse-sign/sign"
 )
@@ -370,9 +373,97 @@ func testIndex(serial uint64) *wcat.Index {
 	}
 }
 
+// fakeServer accepts connections on the listeners it is given and closes
+// them again.
+type fakeServer struct {
+	mu        sync.Mutex
+	listeners []net.Listener
+	accepted  int
+}
+
+func (f *fakeServer) Serve(ln net.Listener) error {
+	f.mu.Lock()
+	f.listeners = append(f.listeners, ln)
+	f.mu.Unlock()
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return err
+		}
+		f.mu.Lock()
+		f.accepted++
+		f.mu.Unlock()
+		c.Close()
+	}
+}
+
+func (f *fakeServer) served() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.listeners)
+}
+
+// fakePairing records calls and reports the clients in paired.
+type fakePairing struct {
+	mu       sync.Mutex
+	paired   map[string]bool
+	revoked  []string
+	deleted  []string
+	revokeFn func(id string) error
+}
+
+func newFakePairing() *fakePairing { return &fakePairing{paired: map[string]bool{}} }
+
+func (f *fakePairing) IsPaired(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.paired[id]
+}
+
+func (f *fakePairing) setPaired(id string, paired bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.paired[id] = paired
+}
+
+func (f *fakePairing) Revoke(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revoked = append(f.revoked, id)
+	f.paired[id] = false
+	if f.revokeFn != nil {
+		return f.revokeFn(id)
+	}
+	return nil
+}
+
+func (f *fakePairing) RevokeAndDelete(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted = append(f.deleted, id)
+	f.paired[id] = false
+	return nil
+}
+
+func (f *fakePairing) deletedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.deleted...)
+}
+
+func (f *fakePairing) revokedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.revoked...)
+}
+
 type harness struct {
 	t     *testing.T
 	dir   string
+	run   string // Short, as socket paths are limited.
+	fsrv  *fakeServer
+	pair  *fakePairing
+	toks  *pairtoken.Store
 	m     *Manager
 	svc   *Service
 	eng   *fakeEngine
@@ -432,8 +523,19 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	}))
 	t.Cleanup(h.srv.Close)
 
+	// t.TempDir is too long for a unix socket on macOS.
+	h.run, err = os.MkdirTemp("/tmp", "whi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(h.run) })
+	h.fsrv = &fakeServer{}
+	h.pair = newFakePairing()
+	h.toks = pairtoken.NewWithClock(func() time.Time { return *h.clock })
+
 	h.cfg = config.InstallerConfig{
-		Enabled: true, Channel: "beta", CatalogueURL: h.srv.URL + "/channels/{channel}/index.json",
+		RuntimeDir: h.run,
+		Enabled:    true, Channel: "beta", CatalogueURL: h.srv.URL + "/channels/{channel}/index.json",
 	}
 	if err := h.cfg.Verify(); err != nil {
 		t.Fatal(err)
@@ -448,7 +550,8 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 func (h *harness) newManager() *Manager {
 	h.t.Helper()
 	m, err := New(Options{
-		ConfigDir: h.dir, Config: h.cfg, APIAddr: "localhost:4000", Keys: []*sign.PublicKey{h.pub},
+		ConfigDir: h.dir, Config: h.cfg, Keys: []*sign.PublicKey{h.pub},
+		Server: h.fsrv, Tokens: h.toks, Pairing: h.pair,
 		Opener: func(ctx context.Context, configured string) (engine.Engine, engine.Info, error) {
 			return h.eng, h.info, nil
 		},

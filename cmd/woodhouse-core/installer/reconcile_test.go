@@ -280,8 +280,12 @@ func TestUninstall(t *testing.T) {
 		h := ready(t)
 		h.install(&clientsapi.InstallRequest{ClientId: exampleID})
 		vol := volumeName(h.m.instanceID, exampleID)
+		data := clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_DELETE
+		if keep {
+			data = clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_KEEP
+		}
 
-		if _, err := h.svc.Uninstall(bg, &clientsapi.UninstallRequest{ClientId: exampleID, KeepData: keep}); err != nil {
+		if _, err := h.svc.Uninstall(bg, &clientsapi.UninstallRequest{ClientId: exampleID, Data: data}); err != nil {
 			t.Fatal(err)
 		}
 		if len(h.eng.byClient(exampleID)) != 0 {
@@ -290,13 +294,26 @@ func TestUninstall(t *testing.T) {
 		if _, ok := h.eng.volumes[vol]; ok != keep {
 			t.Errorf("keep=%t: volume present = %t", keep, ok)
 		}
+		deleted := h.pair.deletedIDs()
+		if keep && len(deleted) != 0 || !keep && (len(deleted) != 1 || deleted[0] != exampleID) {
+			t.Errorf("keep=%t: RevokeAndDelete calls = %v", keep, deleted)
+		}
+		if len(h.pair.revokedIDs()) != 0 {
+			t.Errorf("keep=%t: Revoke calls = %v", keep, h.pair.revokedIDs())
+		}
+		if _, ok := h.toks.Get(exampleID); ok {
+			t.Errorf("keep=%t: token left", keep)
+		}
+		if _, err := os.Stat(filepath.Join(h.run, "clients", exampleID)); !os.IsNotExist(err) {
+			t.Errorf("keep=%t: runtime dir left: %v", keep, err)
+		}
 		if len(h.list()) != 0 {
 			t.Errorf("keep=%t: still listed", keep)
 		}
 		if m2 := h.newManager(); m2.installed(exampleID) != nil {
 			t.Errorf("keep=%t: still in the saved state", keep)
 		}
-		_, err := h.svc.Uninstall(bg, &clientsapi.UninstallRequest{ClientId: exampleID})
+		_, err := h.svc.Uninstall(bg, &clientsapi.UninstallRequest{ClientId: exampleID, Data: data})
 		wantCode(t, err, codes.NotFound)
 
 		// Installing again is allowed, and finds the kept data.
@@ -304,6 +321,19 @@ func TestUninstall(t *testing.T) {
 		if len(h.eng.byClient(exampleID)) != 1 {
 			t.Errorf("keep=%t: reinstall made %d containers", keep, len(h.eng.byClient(exampleID)))
 		}
+	}
+}
+
+func TestUninstallRequiresChoice(t *testing.T) {
+	h := ready(t)
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
+	_, err := h.svc.Uninstall(bg, &clientsapi.UninstallRequest{ClientId: exampleID})
+	wantCode(t, err, codes.InvalidArgument)
+	if len(h.eng.byClient(exampleID)) != 1 || len(h.list()) != 1 || len(h.pair.deletedIDs()) != 0 {
+		t.Error("an undecided uninstall changed something")
+	}
+	if _, err := os.Stat(filepath.Join(h.run, "clients", exampleID, "core.sock")); err != nil {
+		t.Errorf("socket gone: %s", err)
 	}
 }
 

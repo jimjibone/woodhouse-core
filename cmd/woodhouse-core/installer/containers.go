@@ -6,13 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"strconv"
-	"strings"
 	"syscall"
 
-	"github.com/jimjibone/log"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
 	wcat "github.com/woodhouseio/woodhouse-sign/catalogue"
 )
@@ -35,6 +32,7 @@ const (
 const (
 	sandboxUser = "65532:65532"
 	dataMount   = "/data"
+	runMount    = "/run/woodhouse"
 )
 
 // containerName is the name of the client's container; the volume adds
@@ -70,27 +68,6 @@ func specHash(req engine.CreateRequest) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// corePort returns the port of core's API listen address.
-func corePort(apiAddr string) string {
-	if _, port, err := net.SplitHostPort(apiAddr); err == nil {
-		return port
-	}
-	return apiAddr[strings.LastIndex(apiAddr, ":")+1:]
-}
-
-// coreAddress is where the container reaches core, and the extra hosts entry
-// that makes it resolve.
-func coreAddress(network string, kind engine.Kind, port string) (addr string, extraHosts []string) {
-	switch {
-	case network == wcat.NetworkHost:
-		return "localhost:" + port, nil
-	case kind == engine.KindPodman:
-		return "host.containers.internal:" + port, nil
-	default:
-		return "host.docker.internal:" + port, []string{"host.docker.internal:host-gateway"}
-	}
-}
-
 // buildCreate makes the create request for a client: the sandbox, its
 // labels, env, data volume and devices.
 func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.CreateRequest, error) {
@@ -103,25 +80,29 @@ func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.Creat
 		Memory:         m.memoryLimit,
 		PidsLimit:      m.pidsLimit,
 		RestartPolicy:  engine.RestartPolicy{Name: "unless-stopped"},
-		Mounts: []engine.Mount{{
-			Type:   "volume",
-			Source: volumeName(m.instanceID, c.ClientID),
-			Target: dataMount,
-		}},
+		Mounts: []engine.Mount{
+			{
+				Type:   "volume",
+				Source: volumeName(m.instanceID, c.ClientID),
+				Target: dataMount,
+			},
+			{
+				Type:     "bind",
+				Source:   m.clientRuntimeDir(c.ClientID),
+				Target:   runMount,
+				ReadOnly: true,
+			},
+		},
 	}
 
-	// Every client reaches core over TCP, so "none" cannot be honoured yet
-	// and is treated like "outbound".
-	// TODO: network "none" once clients can reach core without TCP.
+	// Clients reach core over the socket in the run mount, so no network
+	// is needed for that.
 	switch network {
 	case wcat.NetworkHost:
 		hostConfig.NetworkMode = "host"
 	case wcat.NetworkNone:
-		log.Debugf("installer: %s asks for network none, which cannot be honoured; using the default network", c.ClientID)
+		hostConfig.NetworkMode = "none"
 	}
-
-	addr, extraHosts := coreAddress(network, info.Kind, m.apiPort)
-	hostConfig.ExtraHosts = extraHosts
 
 	for _, path := range c.DevicePaths {
 		hostConfig.Devices = append(hostConfig.Devices, engine.DeviceMapping{
@@ -160,8 +141,9 @@ func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.Creat
 		Image: c.Image,
 		User:  sandboxUser,
 		Env: []string{
-			"WOODHOUSE_CLIENT_ID=" + c.ClientID,
-			"WOODHOUSE_CORE_ADDR=" + addr,
+			"WOODHOUSE_CLIENT_ID=" + c.WoodhouseClientID,
+			"WOODHOUSE_CORE_ADDR=unix://" + runMount + "/" + sockName,
+			"WOODHOUSE_PAIR_TOKEN_FILE=" + runMount + "/" + tokenName,
 			"WOODHOUSE_CLIENT_CONFIG=" + canonicalConfig(configJSON),
 		},
 		Labels: map[string]string{

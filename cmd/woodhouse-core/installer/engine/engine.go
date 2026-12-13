@@ -121,6 +121,8 @@ type Mount struct {
 	Type   string `json:"Type"`
 	Source string `json:"Source"`
 	Target string `json:"Target"`
+	// ReadOnly makes the mount read-only inside the container.
+	ReadOnly bool `json:"ReadOnly,omitempty"`
 }
 
 type DeviceMapping struct {

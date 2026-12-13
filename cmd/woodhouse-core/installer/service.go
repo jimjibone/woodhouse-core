@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/jimjibone/log"
 	clientsapi "github.com/jimjibone/woodhouse-api/go/v2/clients"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
 	wcat "github.com/woodhouseio/woodhouse-sign/catalogue"
@@ -96,6 +98,17 @@ func fail(ctx context.Context, err error) error {
 		return status.Error(codes.NotFound, err.Error())
 	}
 	return status.Error(codes.Internal, err.Error())
+}
+
+// maxWoodhouseClientIDLen is the longest woodhouse client id accepted.
+const maxWoodhouseClientIDLen = 64
+
+var woodhouseClientIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// validWoodhouseClientID reports whether id is a sane client id. Core only
+// requires one to be set; this keeps out anything odd in logs and env.
+func validWoodhouseClientID(id string) bool {
+	return len(id) <= maxWoodhouseClientIDLen && woodhouseClientIDRE.MatchString(id)
 }
 
 func notInstalled(id string) error {
@@ -247,6 +260,16 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 	if !req.GetAcceptPermissions() {
 		return nil, status.Error(codes.InvalidArgument, "accept_permissions must be true")
 	}
+	// Adopting is asking for a woodhouse client id; leaving it out never
+	// takes over an existing client.
+	adopt := req.GetWoodhouseClientId() != ""
+	wid := req.GetWoodhouseClientId()
+	if wid == "" {
+		wid = id
+	}
+	if !validWoodhouseClientID(wid) {
+		return nil, status.Errorf(codes.InvalidArgument, "woodhouse_client_id %q is not valid: use letters, digits, '.', '_' or '-', at most %d characters", wid, maxWoodhouseClientIDLen)
+	}
 	_, info, err := m.requireEngine(ctx)
 	if err != nil {
 		return nil, err
@@ -265,6 +288,18 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 	if m.installed(id) != nil {
 		return nil, status.Errorf(codes.AlreadyExists, "client %q is already installed", id)
 	}
+	if err := checkSocketPath(m.runtimeDir, len(id)); err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	m.mu.Lock()
+	resume := m.state.Kept[id] == wid
+	m.mu.Unlock()
+	// Reinstalling a client kept at uninstall reuses its credentials, so
+	// it is neither refused nor taken over.
+	paired := m.pairing.IsPaired(wid) && !resume
+	if paired && !adopt {
+		return nil, status.Errorf(codes.AlreadyExists, "client %q already exists; set woodhouse_client_id to take it over", wid)
+	}
 	version, err := pickVersion(snap.Index, entry, req.GetVersion())
 	if err != nil {
 		return nil, err
@@ -280,27 +315,39 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 
 	now := m.now()
 	c := &InstalledState{
-		ClientID:       id,
-		Name:           version.Manifest.Name,
-		Kind:           version.Manifest.Kind,
-		Version:        version.Version,
-		Image:          version.Image,
-		Manifest:       version.Manifest,
-		Layers:         append([]wcat.ImageLayer(nil), version.Layers["linux/"+info.Arch]...),
-		ConfigJSON:     configJSON,
-		DevicePaths:    devices,
-		DesiredRunning: true,
-		InstalledAt:    now,
-		UpdatedAt:      now,
+		ClientID:          id,
+		WoodhouseClientID: wid,
+		Name:              version.Manifest.Name,
+		Kind:              version.Manifest.Kind,
+		Version:           version.Version,
+		Image:             version.Image,
+		Manifest:          version.Manifest,
+		Layers:            append([]wcat.ImageLayer(nil), version.Layers["linux/"+info.Arch]...),
+		ConfigJSON:        configJSON,
+		DevicePaths:       devices,
+		DesiredRunning:    true,
+		InstalledAt:       now,
+		UpdatedAt:         now,
 	}
 	m.mu.Lock()
 	if _, exists := m.state.Clients[id]; exists {
 		m.mu.Unlock()
 		return nil, status.Errorf(codes.AlreadyExists, "client %q is already installed", id)
 	}
+	for _, other := range m.state.Clients {
+		if other.WoodhouseClientID == wid {
+			m.mu.Unlock()
+			return nil, status.Errorf(codes.FailedPrecondition, "client %q is already installed as woodhouse client %q", other.ClientID, wid)
+		}
+	}
 	m.state.Clients[id] = c
+	keptAs, wasKept := m.state.Kept[id]
+	delete(m.state.Kept, id)
 	if err := m.saveLocked(); err != nil {
 		delete(m.state.Clients, id)
+		if wasKept {
+			m.state.Kept[id] = keptAs
+		}
 		m.mu.Unlock()
 		return nil, status.Errorf(codes.Internal, "save state: %s", err)
 	}
@@ -308,6 +355,26 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 	m.statusLocked(id).err = ""
 	m.mu.Unlock()
 
+	if paired {
+		// Taking over: unpair so the install token can replace the
+		// credentials, and the old process loses access.
+		if err := m.pairing.Revoke(wid); err != nil {
+			m.mu.Lock()
+			delete(m.state.Clients, id)
+			delete(m.status, id)
+			_ = m.saveLocked()
+			m.mu.Unlock()
+			return nil, status.Errorf(codes.Internal, "revoke client %q: %s", wid, err)
+		}
+	}
+	// The socket and token are ready before the image has been pulled.
+	m.reconcileMu.Lock()
+	err = m.reconcileRuntime(c)
+	m.reconcileMu.Unlock()
+	if err != nil {
+		m.setError(id, err)
+		log.Warnf("installer: %s: %s", id, err)
+	}
 	m.reconcileAsync(id)
 	return &clientsapi.InstallResponse{Client: m.view(ctx, c.clone())}, nil
 }
@@ -364,7 +431,12 @@ func (m *Manager) update(id string, change func(*InstalledState)) (*InstalledSta
 func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallRequest) (*clientsapi.UninstallResponse, error) {
 	m := s.m
 	id := req.GetClientId()
-	if m.installed(id) == nil {
+	data := req.GetData()
+	if data != clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_KEEP && data != clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_DELETE {
+		return nil, status.Error(codes.InvalidArgument, "choose whether to keep or delete the client's data")
+	}
+	c := m.installed(id)
+	if c == nil {
 		return nil, notInstalled(id)
 	}
 	eng, _, err := m.requireEngine(ctx)
@@ -384,19 +456,32 @@ func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallReques
 			return nil, fail(ctx, err)
 		}
 	}
-	if !req.GetKeepData() {
+	if data == clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_DELETE {
 		if err := eng.RemoveVolume(ctx, volumeName(m.instanceID, id)); err != nil && !errors.Is(err, engine.ErrNotFound) {
 			return nil, fail(ctx, fmt.Errorf("remove volume: %w", err))
+		}
+		if err := m.pairing.RevokeAndDelete(c.WoodhouseClientID); err != nil {
+			return nil, fail(ctx, fmt.Errorf("delete client %q: %w", c.WoodhouseClientID, err))
 		}
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	delete(m.state.Clients, id)
 	delete(m.status, id)
-	if err := m.saveLocked(); err != nil {
+	if data == clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_KEEP {
+		if m.state.Kept == nil {
+			m.state.Kept = map[string]string{}
+		}
+		m.state.Kept[id] = c.WoodhouseClientID
+	} else {
+		delete(m.state.Kept, id)
+	}
+	err = m.saveLocked()
+	m.mu.Unlock()
+	if err != nil {
 		return nil, status.Errorf(codes.Internal, "save state: %s", err)
 	}
+	m.removeRuntime(c)
 	return &clientsapi.UninstallResponse{}, nil
 }
 
@@ -463,18 +548,19 @@ func (s *Service) ListInstalled(ctx context.Context, _ *clientsapi.ListInstalled
 // view is the client as reported over the API, with its live container.
 func (m *Manager) view(ctx context.Context, c *InstalledState) *clientsapi.InstalledClient {
 	return &clientsapi.InstalledClient{
-		ClientId:       c.ClientID,
-		Name:           c.Name,
-		Kind:           c.Kind,
-		Version:        c.Version,
-		Image:          c.Image,
-		ConfigJson:     c.ConfigJSON,
-		DevicePaths:    c.DevicePaths,
-		Permissions:    permissionsPB(c.Manifest.Permissions),
-		DesiredRunning: c.DesiredRunning,
-		InstalledAtMs:  c.InstalledAt.UnixMilli(),
-		UpdatedAtMs:    c.UpdatedAt.UnixMilli(),
-		State:          m.containerState(ctx, c.ClientID),
+		ClientId:          c.ClientID,
+		WoodhouseClientId: c.WoodhouseClientID,
+		Name:              c.Name,
+		Kind:              c.Kind,
+		Version:           c.Version,
+		Image:             c.Image,
+		ConfigJson:        c.ConfigJSON,
+		DevicePaths:       c.DevicePaths,
+		Permissions:       permissionsPB(c.Manifest.Permissions),
+		DesiredRunning:    c.DesiredRunning,
+		InstalledAtMs:     c.InstalledAt.UnixMilli(),
+		UpdatedAtMs:       c.UpdatedAt.UnixMilli(),
+		State:             m.containerState(ctx, c.ClientID),
 	}
 }
 

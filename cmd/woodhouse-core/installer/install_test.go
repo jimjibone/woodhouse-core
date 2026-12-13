@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -191,20 +192,24 @@ func TestCreateBodyPodman(t *testing.T) {
 		t.Errorf("limits: %d %d %q", hc.Memory, hc.PidsLimit, hc.RestartPolicy.Name)
 	}
 	vol := volumeName(h.m.instanceID, serialID)
-	if len(hc.Mounts) != 1 || hc.Mounts[0] != (engine.Mount{Type: "volume", Source: vol, Target: "/data"}) {
+	wantMounts := []engine.Mount{
+		{Type: "volume", Source: vol, Target: "/data"},
+		{Type: "bind", Source: filepath.Join(h.run, "clients", serialID), Target: "/run/woodhouse", ReadOnly: true},
+	}
+	if !reflect.DeepEqual(hc.Mounts, wantMounts) {
 		t.Errorf("mounts = %+v", hc.Mounts)
 	}
 	if _, ok := h.eng.volumes[vol]; !ok || h.eng.volumes[vol][labelInstance] != h.m.instanceID {
 		t.Errorf("volume %s labels = %v", vol, h.eng.volumes[vol])
 	}
 
-	// Host network: core is on localhost.
 	if hc.NetworkMode != "host" || len(hc.ExtraHosts) != 0 {
 		t.Errorf("network %q extra hosts %v", hc.NetworkMode, hc.ExtraHosts)
 	}
 	wantEnv := []string{
 		"WOODHOUSE_CLIENT_ID=" + serialID,
-		"WOODHOUSE_CORE_ADDR=localhost:4000",
+		"WOODHOUSE_CORE_ADDR=unix:///run/woodhouse/core.sock",
+		"WOODHOUSE_PAIR_TOKEN_FILE=/run/woodhouse/pair-token",
 		`WOODHOUSE_CLIENT_CONFIG={"count":2}`,
 	}
 	if strings.Join(req.Env, "|") != strings.Join(wantEnv, "|") {
@@ -269,13 +274,13 @@ func TestCreateBodyDocker(t *testing.T) {
 		t.Errorf("log config = %+v", hc.LogConfig)
 	}
 
-	// Default network on Docker: host-gateway alias.
+	// The default network on Docker needs no extra hosts.
 	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
 	req := createBody(t, h, exampleID)
-	if req.HostConfig.NetworkMode != "" || len(req.HostConfig.ExtraHosts) != 1 || req.HostConfig.ExtraHosts[0] != "host.docker.internal:host-gateway" {
+	if req.HostConfig.NetworkMode != "" || len(req.HostConfig.ExtraHosts) != 0 {
 		t.Errorf("network %q extra hosts %v", req.HostConfig.NetworkMode, req.HostConfig.ExtraHosts)
 	}
-	if req.Env[1] != "WOODHOUSE_CORE_ADDR=host.docker.internal:4000" || req.Env[2] != "WOODHOUSE_CLIENT_CONFIG={}" {
+	if req.Env[1] != "WOODHOUSE_CORE_ADDR=unix:///run/woodhouse/core.sock" || req.Env[3] != "WOODHOUSE_CLIENT_CONFIG={}" {
 		t.Errorf("env = %v", req.Env)
 	}
 }
@@ -284,18 +289,39 @@ func TestCreateBodyNetworks(t *testing.T) {
 	h := ready(t)
 	h.install(&clientsapi.InstallRequest{ClientId: exampleID})
 	h.install(&clientsapi.InstallRequest{ClientId: "woodhouse-wide"})
-	for _, id := range []string{exampleID, "woodhouse-wide"} {
+	h.install(&clientsapi.InstallRequest{ClientId: serialID, DevicePaths: []string{h.fakeDevice()}})
+	for id, mode := range map[string]string{exampleID: "", "woodhouse-wide": "none", serialID: "host"} {
 		req := createBody(t, h, id)
-		if req.HostConfig.NetworkMode != "" || len(req.HostConfig.ExtraHosts) != 0 {
+		if req.HostConfig.NetworkMode != mode || len(req.HostConfig.ExtraHosts) != 0 {
 			t.Errorf("%s: network %q extra hosts %v", id, req.HostConfig.NetworkMode, req.HostConfig.ExtraHosts)
 		}
-		if req.Env[1] != "WOODHOUSE_CORE_ADDR=host.containers.internal:4000" {
+		wantEnv := []string{
+			"WOODHOUSE_CLIENT_ID=" + id,
+			"WOODHOUSE_CORE_ADDR=unix:///run/woodhouse/core.sock",
+			"WOODHOUSE_PAIR_TOKEN_FILE=/run/woodhouse/pair-token",
+			"WOODHOUSE_CLIENT_CONFIG={}",
+		}
+		if !reflect.DeepEqual(req.Env, wantEnv) {
 			t.Errorf("%s: env = %v", id, req.Env)
 		}
-		if len(req.HostConfig.Devices) != 0 || req.HostConfig.Annotations != nil {
+		mounts := req.HostConfig.Mounts
+		if len(mounts) != 2 || mounts[1] != (engine.Mount{Type: "bind", Source: filepath.Join(h.run, "clients", id), Target: "/run/woodhouse", ReadOnly: true}) {
+			t.Errorf("%s: mounts = %+v", id, mounts)
+		}
+		if id != serialID && (len(req.HostConfig.Devices) != 0 || req.HostConfig.Annotations != nil) {
 			t.Errorf("%s: devices %v annotations %v", id, req.HostConfig.Devices, req.HostConfig.Annotations)
 		}
 	}
+}
+
+// fakeDevice makes a file to stand in for a device.
+func (h *harness) fakeDevice() string {
+	h.t.Helper()
+	device := filepath.Join(h.t.TempDir(), "ttyUSB0")
+	if err := os.WriteFile(device, nil, 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+	return device
 }
 
 func TestImageChecks(t *testing.T) {
@@ -392,32 +418,6 @@ func TestCandidateSockets(t *testing.T) {
 	}
 }
 
-func TestCoreAddress(t *testing.T) {
-	tests := []struct {
-		network string
-		kind    engine.Kind
-		addr    string
-		hosts   int
-	}{
-		{"host", engine.KindPodman, "localhost:4000", 0},
-		{"host", engine.KindDocker, "localhost:4000", 0},
-		{"outbound", engine.KindPodman, "host.containers.internal:4000", 0},
-		{"outbound", engine.KindDocker, "host.docker.internal:4000", 1},
-		{"none", engine.KindDocker, "host.docker.internal:4000", 1},
-	}
-	for _, test := range tests {
-		addr, hosts := coreAddress(test.network, test.kind, "4000")
-		if addr != test.addr || len(hosts) != test.hosts {
-			t.Errorf("coreAddress(%s, %s) = %s, %v", test.network, test.kind, addr, hosts)
-		}
-	}
-	for in, want := range map[string]string{"localhost:4000": "4000", "[::]:5000": "5000", ":6000": "6000"} {
-		if got := corePort(in); got != want {
-			t.Errorf("corePort(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestSpecHash(t *testing.T) {
 	h := ready(t)
 	c := &InstalledState{
@@ -428,8 +428,10 @@ func TestSpecHash(t *testing.T) {
 		t.Helper()
 		cc := c.clone()
 		m := h.m
-		saved := [3]any{m.memoryLimit, m.pidsLimit, m.apiPort}
-		defer func() { m.memoryLimit, m.pidsLimit, m.apiPort = saved[0].(int64), saved[1].(int64), saved[2].(string) }()
+		saved := [3]any{m.memoryLimit, m.pidsLimit, m.runtimeDir}
+		defer func() {
+			m.memoryLimit, m.pidsLimit, m.runtimeDir = saved[0].(int64), saved[1].(int64), saved[2].(string)
+		}()
 		cc.ConfigJSON = `{"b": 1, "a": [1, 2]}`
 		cc.DevicePaths = nil
 		if mutate != nil {
@@ -453,7 +455,8 @@ func TestSpecHash(t *testing.T) {
 		"device":       func(c *InstalledState, _ *Manager) { c.DevicePaths = []string{"/dev/y"} },
 		"memory limit": func(_ *InstalledState, m *Manager) { m.memoryLimit++ },
 		"pids limit":   func(_ *InstalledState, m *Manager) { m.pidsLimit++ },
-		"api port":     func(_ *InstalledState, m *Manager) { m.apiPort = "4001" },
+		"runtime dir":  func(_ *InstalledState, m *Manager) { m.runtimeDir = "/run/other" },
+		"woodhouse id": func(c *InstalledState, _ *Manager) { c.WoodhouseClientID = "other" },
 	}
 	for name, mutate := range different {
 		if hash(mutate) == base {
