@@ -173,10 +173,12 @@ def publish_catalogue(clients, channel="test"):
     machine.wait_until_succeeds(f"curl -sf http://127.0.0.1:8088/channels/{channel}/index.json.sig >/dev/null")
 
 
-def start_core(engine, socket_in="config", channel="test"):
+def start_core(engine, socket_in="config", channel="test", agent_socket=None):
     """Run core as uid 900 in unit core-<engine>, logged in as admin.
     socket_in: "config" (container-socket in the config file), "flag"
-    (--container-socket) or "default" (podman's default socket)."""
+    (--container-socket) or "default" (podman's default socket).
+    agent_socket: with one, core hands its client firewall rules to the
+    agent there (as on woodhouse-os); without, it only lists them."""
     sock, api, web = ENGINES[engine]
     d = f"{HOME}/core-{engine}"
     installer = {
@@ -190,6 +192,8 @@ def start_core(engine, socket_in="config", channel="test"):
         installer["container-socket"] = sock
     elif socket_in == "flag":
         flag = f"--container-socket {sock}"
+    if agent_socket:
+        flag += f" --agent-socket {agent_socket}"
     cfg = {
         "server": {"api-addr": f":{api}", "web-addr": f":{web}"},
         "history": {"enabled": False},

@@ -90,6 +90,7 @@
         mkdir -p $out/bin
         cp ${./bin/woodhouse-core} $out/bin/woodhouse-core
         cp ${./bin/whctl} $out/bin/whctl
+        cp ${./bin/fakeagent} $out/bin/fakeagent
         cp ${./bin/whcatalogue} $out/bin/whcatalogue
         chmod +x $out/bin/*
       '';

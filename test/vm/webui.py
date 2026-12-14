@@ -10,11 +10,21 @@
 #   core-log                          core's journal into core.log
 #   core-stacks                       goroutine dump into core.log (stops core)
 #   disable-installer | enable-installer   restart core with installer.enabled
+#   os-managed | self-managed         restart core with or without a (fake)
+#                                     woodhouse-agent that takes the client
+#                                     firewall rules; the sets it received are
+#                                     in fakeagent.log next to core.log
+#   install-ports-old                 install the ports test client at 1.0.0
+#                                     (the install the clash test client then
+#                                     collides with)
 #   stop                              end the stage
 
 CLIENT = "woodhouse-testclient"
 NONET = "woodhouse-testclient-nonet"
 RAKO = "woodhouse-rako"
+PORTS = "woodhouse-testclient-ports"
+CLASH = "woodhouse-testclient-clash"
+AGENT_SOCKET = f"{RUNTIME}/fake-agent.sock"
 REPO = "localhost:5000/woodhouse/testclient"
 RAKO_REPO = "localhost:5000/woodhouse/woodhouse-rako"
 STAGE_HOURS = 6
@@ -49,24 +59,28 @@ settings_schema = {
 }
 
 
-def manifest(client_id, name, network, devices, schema):
+def manifest(client_id, name, network, devices, schema, ports=None):
+    perms = {"network": network, "devices": devices}
+    if ports:
+        perms["ports"] = ports
     return {
         "id": client_id,
         "name": name,
         "kind": "bridge",
         "description": f"{name} for the webui stage.",
         "core_api": ">=2.0 <3",
-        "permissions": {"network": network, "devices": devices},
+        "permissions": perms,
         "config_schema": schema,
         "companions": [],
         "discover": {"usb": [], "mdns": [], "ssdp": []},
     }
 
 
-def entry(client_id, ref, version, m):
+def entry(client_id, ref, version, m, *more):
+    versions = [(version, m)] + list(more)
     return {
         "id": client_id,
-        "versions": [{"version": version, "image": ref, "published": "2026-01-01T00:00:00Z", "manifest": m}],
+        "versions": [{"version": v, "image": ref, "published": "2026-01-01T00:00:00Z", "manifest": mm} for v, mm in versions],
     }
 
 
@@ -80,13 +94,32 @@ publish_catalogue([
         NONET, "Test client without network", "none", [],
         {"type": "object", "properties": {}})),
     entry(RAKO, rako_ref, "0.1.1", rako_manifest),
+    # The catalogue refuses two clients declaring the same port, counting each
+    # by its newest version: PORTS 1.1.0 dropped its ports, so CLASH may
+    # declare the same ones, and the installed 1.0.0 (install-ports-old) still
+    # holds them.
+    entry(PORTS, image_ref, "1.0.0", manifest(
+        PORTS, "Test client with ports", "host", [], {"type": "object", "properties": {}},
+        [{"protocol": "udp", "port": 9762, "description": "Test replies"},
+         {"protocol": "tcp", "port": 8123, "description": "Test callbacks"}]),
+        ("1.1.0", manifest(PORTS, "Test client with ports", "host", [], {"type": "object", "properties": {}}))),
+    entry(CLASH, image_ref, "1.0.0", manifest(
+        CLASH, "Test client clashing on a port", "host", [], {"type": "object", "properties": {}},
+        [{"protocol": "udp", "port": 9762, "description": "Other replies"}])),
 ])
+
+# A stand-in for woodhouse-agent: takes the client firewall rules.
+machine.succeed(
+    f"systemd-run --collect --unit=fakeagent --uid={UID} --gid={UID} "
+    f"fakeagent --socket {AGENT_SOCKET} --log /tmp/fakeagent.log"
+)
+machine.wait_until_succeeds(f"test -S {AGENT_SOCKET}")
 
 start_core("podman", socket_in="default")
 login("podman")
 machine.log("stage ready: webui on host 127.0.0.1:14080, user admin")
 
-def set_installer(enabled):
+def set_installer(enabled, agent=False):
     d = f"{HOME}/core-podman"
     # Core rewrites its config file as YAML, so it is built again here, as
     # start_core builds it (podman found at its default socket).
@@ -108,6 +141,7 @@ def set_installer(enabled):
         f"systemd-run --collect --unit=core-podman --uid={UID} --gid={UID} "
         f"-p WorkingDirectory={d} -E XDG_RUNTIME_DIR={RUNTIME} -E HOME={HOME} "
         f"woodhouse-core --config {d}/woodhouse.json --config-dir {d}/db"
+        + (f" --agent-socket {AGENT_SOCKET}" if agent else "")
     )
     machine.wait_for_open_port(4000, timeout=60)
     machine.wait_for_open_port(4080, timeout=60)
@@ -150,6 +184,17 @@ while waited < deadline:
     elif cmd == "enable-installer":
         set_installer(True)
         out = "installer enabled"
+    elif cmd == "os-managed":
+        set_installer(True, agent=True)
+        out = "core restarted with the fake agent"
+    elif cmd == "self-managed":
+        set_installer(True)
+        out = "core restarted without an agent"
+    elif cmd == "install-ports-old":
+        out = call("podman", "Install", {"client_id": PORTS, "version": "1.0.0", "accept_permissions": True})
+    elif cmd == "agent-log":
+        machine.succeed("cp /tmp/fakeagent.log /tmp/shared/fakeagent.log")
+        out = "fakeagent.log written"
     else:
         out = f"unknown command {cmd!r}"
     machine.succeed(f"echo {shlex.quote(out)} > /tmp/shared/out")

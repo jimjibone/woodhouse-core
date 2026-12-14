@@ -2,7 +2,8 @@
 # Build the static linux/amd64 binaries the VM tests copy into the VM and
 # its images, into ./bin next to this script.
 #
-#   woodhouse-core, whctl   this repo
+#   woodhouse-core, whctl,
+#   fakeagent               this repo
 #   whcatalogue             $WOODHOUSE_SIGN_DIR (default: ../woodhouse-sign)
 #   woodhouse-rako          $WOODHOUSE_RAKO_DIR (default: ../woodhouse-rako)
 set -euo pipefail
@@ -25,6 +26,7 @@ build() { # dir package output [go build args...]
 
 build "$repo" ./cmd/woodhouse-core woodhouse-core
 build "$repo" ./cmd/whctl whctl
+build "$repo" ./test/vm/fakeagent fakeagent
 build "$sign_dir" ./cmd/whcatalogue whcatalogue
 build "$rako_dir" . woodhouse-rako -ldflags "-X main.version=0.1.1"
 

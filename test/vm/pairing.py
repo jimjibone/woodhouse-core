@@ -103,6 +103,12 @@ def install_and_pair(engine):
         # Rako finds no bridge here, but must stay up.
         assert state(engine, CLIENT)[0] == "CONTAINER_STATUS_RUNNING"
         machine.log(logs(engine, CLIENT))
+
+    with subtest(f"{engine}: rako's UDP 9761 is listed as a firewall rule"):
+        fw = call_json(engine, "GetFirewall")
+        assert fw.get("mode") == "FIREWALL_MODE_MANUAL", fw
+        assert [(get(r, "clientId", "client_id"), r["protocol"], r["port"]) for r in fw.get("rules", [])] == [(CLIENT, "udp", 9761)], fw
+        assert fw["rules"][0]["description"] == "Replies from Rako bridges", fw
     return cid
 
 
@@ -165,6 +171,7 @@ def run_engine(engine, full):
             assert CLIENT not in container_names(engine), container_names(engine)
             assert any(v.endswith(f"-{CLIENT}-data") for v in volumes(engine)), volumes(engine)
             machine.succeed(f"test ! -e {CLIENT_DIR}")
+            assert not call_json(engine, "GetFirewall").get("rules"), "firewall rules left after uninstall"
             c = wh_clients(engine).get(CLIENT)
             assert c and c.get("paired"), f"client record lost: {c}"
             retry(lambda _: not wh_clients(engine)[CLIENT].get("online"), 30)
@@ -176,6 +183,7 @@ def run_engine(engine, full):
             assert approved(engine) == n_approved, "reinstall paired again with a token"
             machine.succeed(f"test ! -e {CLIENT_DIR}/pair-token")
             assert pairing_requests(engine) == []
+            assert len(call_json(engine, "GetFirewall").get("rules", [])) == 1, "rule not back after reinstall"
 
     with subtest(f"{engine}: uninstall deleting data"):
         call(engine, "Uninstall", {"client_id": CLIENT, "data": "DATA_ON_UNINSTALL_DELETE"})
@@ -184,6 +192,7 @@ def run_engine(engine, full):
         assert not any(v.endswith(f"-{CLIENT}-data") for v in volumes(engine)), volumes(engine)
         assert CLIENT not in wh_clients(engine), "client record still present"
         machine.succeed(f"test ! -e {CLIENT_DIR}")
+        assert not call_json(engine, "GetFirewall").get("rules"), "firewall rules left after uninstall"
 
     stop_core(engine)
 

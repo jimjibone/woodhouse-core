@@ -4,6 +4,8 @@
 
 CLIENT = "woodhouse-testclient"
 NONET = "woodhouse-testclient-nonet"
+PORTS_A = "woodhouse-testclient-porta"
+PORTS_B = "woodhouse-testclient-portb"
 REPO = "localhost:5000/woodhouse/testclient"
 CLIENT_DIR = f"{CLIENTS_DIR}/{CLIENT}"
 
@@ -14,14 +16,17 @@ image_ref = push_image("/etc/testclient-image", REPO, "1")
 digest = image_ref.split("@")[1]
 
 
-def manifest(client_id, network, devices):
+def manifest(client_id, network, devices, ports=None):
+    perms = {"network": network, "devices": devices}
+    if ports:
+        perms["ports"] = ports
     return {
         "id": client_id,
         "name": "Test client",
         "kind": "bridge",
         "description": "Stand-in client for the installer VM test.",
         "core_api": ">=2.0 <3",
-        "permissions": {"network": network, "devices": devices},
+        "permissions": perms,
         "config_schema": {
             "type": "object",
             "additionalProperties": False,
@@ -32,24 +37,46 @@ def manifest(client_id, network, devices):
     }
 
 
-def entry(client_id, network, devices):
+def version_of(client_id, version, network, devices, ports=None):
     return {
-        "id": client_id,
-        "versions": [
-            {
-                "version": "1.0.0",
-                "image": image_ref,
-                "published": "2026-01-01T00:00:00Z",
-                "manifest": manifest(client_id, network, devices),
-            }
-        ],
+        "version": version,
+        "image": image_ref,
+        "published": "2026-01-01T00:00:00Z",
+        "manifest": manifest(client_id, network, devices, ports),
     }
+
+
+def entry(client_id, network, devices):
+    return {"id": client_id, "versions": [version_of(client_id, "1.0.0", network, devices)]}
+
+
+# The catalogue refuses two clients declaring the same port, counting each
+# client by its newest version. A's newest version no longer declares its
+# ports, so B may take them; A 1.0.0, still installable by version, holds
+# them. That is the stale-catalogue clash core refuses at install time.
+A_PORTS = [
+    {"protocol": "udp", "port": 9761, "description": "Test replies"},
+    {"protocol": "tcp", "port": 9762, "description": "Test callbacks"},
+]
+B_PORTS = [{"protocol": "udp", "port": 9761, "description": "Other replies"}]
 
 
 publish_catalogue([
     entry(CLIENT, "outbound", [{"kind": "serial", "description": "Test serial port"}]),
     entry(NONET, "none", []),
+    {"id": PORTS_A, "versions": [
+        version_of(PORTS_A, "1.0.0", "host", [], A_PORTS),
+        version_of(PORTS_A, "1.1.0", "host", []),
+    ]},
+    {"id": PORTS_B, "versions": [version_of(PORTS_B, "1.0.0", "host", [], B_PORTS)]},
 ])
+
+
+def firewall(engine):
+    fw = call_json(engine, "GetFirewall")
+    machine.log(json.dumps(fw))
+    return fw, sorted((get(r, "clientId", "client_id"), r["protocol"], r["port"]) for r in fw.get("rules", []))
+
 
 
 def wait_ready(engine, client=CLIENT):
@@ -83,7 +110,10 @@ def run_engine(engine):
         assert cat.get("channel") == "test", cat
         assert not get(cat, "lastError", "last_error"), cat
         by_id = {c["id"]: c for c in cat["clients"]}
-        assert set(by_id) == {CLIENT, NONET}, by_id.keys()
+        assert set(by_id) == {CLIENT, NONET, PORTS_A, PORTS_B}, by_id.keys()
+        a_old = [v for v in by_id[PORTS_A]["versions"] if v["version"] == "1.0.0"][0]
+        assert [(p["protocol"], p["port"]) for p in a_old["permissions"]["ports"]] == [("udp", 9761), ("tcp", 9762)], a_old
+        assert a_old["permissions"]["ports"][0]["description"] == "Test replies", a_old
         v = by_id[CLIENT]["versions"][0]
         assert v["image"] == image_ref, v
         assert v.get("compatible") is True, v
@@ -159,6 +189,42 @@ def run_engine(engine):
         call(engine, "Uninstall", {"client_id": NONET, "data": "DATA_ON_UNINSTALL_DELETE"})
         assert installed(engine, NONET) is None
         machine.succeed(f"test ! -e {CLIENTS_DIR}/{NONET}")
+
+    with subtest(f"{engine}: firewall ports: rules listed, clash refused, rules go with the client"):
+        fw, rules = firewall(engine)
+        # No agent here, so core only reports the rules (self-managed core).
+        assert fw.get("mode") == "FIREWALL_MODE_MANUAL", fw
+        assert rules == [], rules
+        call(engine, "Install", {"client_id": PORTS_A, "version": "1.0.0", "accept_permissions": True})
+        wait_status(engine, PORTS_A, "CONTAINER_STATUS_RUNNING")
+        fw, rules = firewall(engine)
+        assert rules == [(PORTS_A, "tcp", 9762), (PORTS_A, "udp", 9761)], rules
+        assert {r["description"] for r in fw["rules"]} == {"Test replies", "Test callbacks"}, fw
+        err = call_fails(engine, "Install", {"client_id": PORTS_B, "accept_permissions": True})
+        assert PORTS_A in err and "UDP port 9761" in err, err
+        assert "failedprecondition" in err.lower().replace(" ", ""), err
+        assert installed(engine, PORTS_B) is None
+        # A stopped client keeps its rules.
+        call(engine, "StopClient", {"client_id": PORTS_A})
+        wait_status(engine, PORTS_A, "CONTAINER_STATUS_EXITED")
+        assert firewall(engine)[1] == [(PORTS_A, "tcp", 9762), (PORTS_A, "udp", 9761)]
+        # They survive a core restart.
+        restart_core(engine)
+        assert firewall(engine)[1] == [(PORTS_A, "tcp", 9762), (PORTS_A, "udp", 9761)]
+        # Uninstalling, keeping the data, frees them: B can have the port.
+        call(engine, "Uninstall", {"client_id": PORTS_A, "data": "DATA_ON_UNINSTALL_KEEP"})
+        assert firewall(engine)[1] == []
+        call(engine, "Install", {"client_id": PORTS_B, "accept_permissions": True})
+        wait_status(engine, PORTS_B, "CONTAINER_STATUS_RUNNING")
+        assert firewall(engine)[1] == [(PORTS_B, "udp", 9761)]
+        call(engine, "Uninstall", {"client_id": PORTS_B, "data": "DATA_ON_UNINSTALL_DELETE"})
+        assert firewall(engine)[1] == []
+        # A reinstall (picking up the kept data) brings A's rules back; deleting
+        # its data removes them again.
+        call(engine, "Install", {"client_id": PORTS_A, "version": "1.0.0", "accept_permissions": True})
+        assert firewall(engine)[1] == [(PORTS_A, "tcp", 9762), (PORTS_A, "udp", 9761)]
+        call(engine, "Uninstall", {"client_id": PORTS_A, "data": "DATA_ON_UNINSTALL_DELETE"})
+        assert firewall(engine)[1] == []
 
     with subtest(f"{engine}: unlabelled container is left alone"):
         engine_cli(engine, f"run -d --name bystander-{engine} {image_ref}")
