@@ -371,7 +371,7 @@ func main() {
 				if err != nil {
 					log.Errorf("client installer is unavailable: %s", err)
 				} else {
-					installerManager, err := installer.New(installer.Options{
+					opts := installer.Options{
 						ConfigDir: paths.AbsPathify(args.Path("config-dir")),
 						Config:    installerConfig,
 						// The same server as the TCP API serves each
@@ -380,7 +380,14 @@ func main() {
 						Tokens:  pairTokens,
 						Pairing: clients.NewLifecycle(clientManager, clientJwtManager, deviceManager),
 						Keys:    keys,
-					})
+					}
+					// With an agent (woodhouse-os) the agent applies the
+					// client firewall rules; otherwise the web UI shows
+					// them for the user to apply by hand.
+					if agentClient != nil {
+						opts.Firewall = installer.AgentFirewall(agentClient)
+					}
+					installerManager, err := installer.New(opts)
 					if err != nil {
 						log.Errorf("client installer is unavailable: %s", err)
 					} else {

@@ -114,6 +114,7 @@ var roleMap = map[string][]Role{
 	"/woodhouse.api.v2.clients.ClientInstallService/ListInstalled":   {AdminRole},
 	"/woodhouse.api.v2.clients.ClientInstallService/StreamLogs":      {AdminRole},
 	"/woodhouse.api.v2.clients.ClientInstallService/WatchInstalled":  {AdminRole},
+	"/woodhouse.api.v2.clients.ClientInstallService/GetFirewall":     {AdminRole},
 }
 
 func IsUserAuthorised(method string, role Role) bool {

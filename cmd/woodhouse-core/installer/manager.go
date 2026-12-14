@@ -55,10 +55,13 @@ type Options struct {
 	// Pairing reports and ends clients' credentials.
 	Pairing Pairing
 	// Keys are the trusted catalogue keys.
-	Keys   []*sign.PublicKey
-	Opener Opener
-	HTTP   *http.Client
-	Now    func() time.Time
+	Keys []*sign.PublicKey
+	// Firewall applies the client firewall rules (the woodhouse-os agent).
+	// Nil on a self-managed core, which only reports the rules.
+	Firewall FirewallApplier
+	Opener   Opener
+	HTTP     *http.Client
+	Now      func() time.Time
 }
 
 // Manager holds the desired state and reconciles containers to it.
@@ -112,6 +115,12 @@ type Manager struct {
 	watchHeartbeat time.Duration
 	watchProgress  time.Duration
 
+	// firewall applies the rules; nil on a self-managed core. fw is its
+	// state (guarded by mu); fwKick wakes the firewall loop.
+	firewall FirewallApplier
+	fw       firewallState
+	fwKick   chan struct{}
+
 	// reconcileMu serialises reconciles and the RPCs that change containers.
 	reconcileMu sync.Mutex
 }
@@ -161,6 +170,9 @@ func New(opts Options) (*Manager, error) {
 		status:       map[string]*clientStatus{},
 		stallTimeout: pullStallTimeout,
 		pulls:        map[string]*pull{},
+
+		firewall: opts.Firewall,
+		fwKick:   make(chan struct{}, 1),
 
 		changeCh:       make(chan struct{}),
 		watchHeartbeat: watchHeartbeat,
@@ -220,6 +232,7 @@ func (m *Manager) recordSerial(serial uint64) {
 // saveLocked writes the state. The caller holds mu.
 func (m *Manager) saveLocked() error {
 	m.changed()
+	m.firewallKick()
 	return saveState(m.statePath, m.state)
 }
 
@@ -244,10 +257,14 @@ func (m *Manager) Run(ctx context.Context) {
 	defer context.AfterFunc(m.bg, cancel)()
 
 	var wg sync.WaitGroup
-	wg.Add(1)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		m.refreshLoop(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		m.firewallLoop(ctx)
 	}()
 	m.reconcileLoop(ctx)
 	wg.Wait()

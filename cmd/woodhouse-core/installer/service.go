@@ -162,6 +162,9 @@ func permissionsPB(p wcat.Permissions) *clientsapi.ClientPermissions {
 	for _, d := range p.Devices {
 		out.Devices = append(out.Devices, &clientsapi.DevicePermission{Kind: d.Kind, Description: d.Description})
 	}
+	for _, p := range p.Ports {
+		out.Ports = append(out.Ports, &clientsapi.PortPermission{Protocol: p.Protocol, Port: uint32(p.Port), Description: p.Description})
+	}
 	return out
 }
 
@@ -344,6 +347,10 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 			m.mu.Unlock()
 			return nil, status.Errorf(codes.FailedPrecondition, "client %q is already installed as woodhouse client %q", other.ClientID, wid)
 		}
+	}
+	if holder, port := m.portClashLocked(&version.Manifest); holder != "" {
+		m.mu.Unlock()
+		return nil, status.Errorf(codes.FailedPrecondition, "cannot install %q: %s port %d is already opened for the installed client %q", id, strings.ToUpper(port.Protocol), port.Port, holder)
 	}
 	m.state.Clients[id] = c
 	prevSocket := m.state.EngineSocket
