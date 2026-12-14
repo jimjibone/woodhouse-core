@@ -371,8 +371,8 @@ github.com/urfave/cli v1.20.0/go.mod h1:70zkFmudgCuE/ngEzBv17Jvp/497gISqfk5gWijb
 github.com/urfave/cli v1.22.1/go.mod h1:Gos4lmkARVdJ6EkW0WaNv/tZAAMe9V7XWyB60NtXRu0=
 github.com/urfave/cli/v2 v2.16.3 h1:gHoFIwpPjoyIMbJp/VFd+/vuD0dAgFK4B6DpEMFJfQk=
 github.com/urfave/cli/v2 v2.16.3/go.mod h1:1CNUng3PtjQMtRzJO4FMXBQvkGtuYRxxiR9xMa7jMwI=
-github.com/woodhouseio/woodhouse-sign v0.2.0 h1:u/FylY5+hvmJLMTlZ/F92o965xDFT2Zgf3xLKt8tHT0=
-github.com/woodhouseio/woodhouse-sign v0.2.0/go.mod h1:ztPwnV3mwuyTLHkPzBkuzYp3eVI32h1O7mVTU6mD2no=
+github.com/woodhouseio/woodhouse-sign v0.4.0 h1:f9ieu78Uvu3AGXxbk9KVxh+aT6l+NtOeStnQTNkxKKs=
+github.com/woodhouseio/woodhouse-sign v0.4.0/go.mod h1:ztPwnV3mwuyTLHkPzBkuzYp3eVI32h1O7mVTU6mD2no=
 github.com/xiang90/probing v0.0.0-20190116061207-43a291ad63a2/go.mod h1:UETIi67q53MR2AWcXfiuqkDkRtnGDLqkBTpCHuJHxtU=
 github.com/xrash/smetrics v0.0.0-20201216005158-039620a65673 h1:bAn7/zixMGCfxrRTfdpNzjtPYqr8smhKouy9mxVdGPU=
 github.com/xrash/smetrics v0.0.0-20201216005158-039620a65673/go.mod h1:N3UwUGtsrSj3ccvlPHLoLsHnpR27oXr4ZE984MbSER8=

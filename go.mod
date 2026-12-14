@@ -13,7 +13,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/schollz/mnemonicode v1.0.1
 	github.com/urfave/cli/v2 v2.16.3
-	github.com/woodhouseio/woodhouse-sign v0.2.0
+	github.com/woodhouseio/woodhouse-sign v0.4.0
 	golang.org/x/crypto v0.54.0
 	golang.org/x/image v0.41.0
 	golang.org/x/term v0.45.0
