@@ -4,13 +4,15 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { ClientFirewallRule } from "./system_service_pb";
+import { file_clients_system_service } from "./system_service_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file clients/install_service.proto.
  */
 export const file_clients_install_service: GenFile = /*@__PURE__*/
-  fileDesc("Ch1jbGllbnRzL2luc3RhbGxfc2VydmljZS5wcm90bxIYd29vZGhvdXNlLmFwaS52Mi5jbGllbnRzIhgKFkdldEVuZ2luZVN0YXR1c1JlcXVlc3QiuQEKF0dldEVuZ2luZVN0YXR1c1Jlc3BvbnNlEjIKBGtpbmQYASABKA4yJC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuRW5naW5lS2luZBIPCgd2ZXJzaW9uGAIgASgJEhMKC3NvY2tldF9wYXRoGAMgASgJEhAKCHJvb3RsZXNzGAQgASgIEhEKCWF2YWlsYWJsZRgFIAEoCBINCgVlcnJvchgGIAEoCRIQCgh3YXJuaW5ncxgHIAMoCSImChNHZXRDYXRhbG9ndWVSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgixQEKFEdldENhdGFsb2d1ZVJlc3BvbnNlEg8KB2NoYW5uZWwYASABKAkSDgoGc2VyaWFsGAIgASgEEhEKCWlzc3VlZF9tcxgDIAEoEhISCgpleHBpcmVzX21zGAQgASgSEhUKDWZldGNoZWRfYXRfbXMYBSABKBISEgoKbGFzdF9lcnJvchgGIAEoCRI6CgdjbGllbnRzGAcgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNhdGFsb2d1ZUNsaWVudCK6AQoPQ2F0YWxvZ3VlQ2xpZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEa2luZBgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRIRCglwdWJsaXNoZXIYBSABKAkSPAoIdmVyc2lvbnMYBiADKAsyKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2F0YWxvZ3VlVmVyc2lvbhIZChFpbnN0YWxsZWRfdmVyc2lvbhgHIAEoCSL6AQoQQ2F0YWxvZ3VlVmVyc2lvbhIPCgd2ZXJzaW9uGAEgASgJEg0KBWltYWdlGAIgASgJEhQKDHB1Ymxpc2hlZF9tcxgDIAEoEhIQCghjb3JlX2FwaRgEIAEoCRISCgpjb21wYXRpYmxlGAUgASgIEhsKE2luY29tcGF0aWJsZV9yZWFzb24YBiABKAkSDwoHcmV2b2tlZBgHIAEoCBJACgtwZXJtaXNzaW9ucxgIIAEoCzIrLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5DbGllbnRQZXJtaXNzaW9ucxIaChJjb25maWdfc2NoZW1hX2pzb24YCSABKAkiYQoRQ2xpZW50UGVybWlzc2lvbnMSDwoHbmV0d29yaxgBIAEoCRI7CgdkZXZpY2VzGAIgAygLMioud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkRldmljZVBlcm1pc3Npb24iNQoQRGV2aWNlUGVybWlzc2lvbhIMCgRraW5kGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIpgBCg5JbnN0YWxsUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRITCgtjb25maWdfanNvbhgDIAEoCRIUCgxkZXZpY2VfcGF0aHMYBCADKAkSGgoSYWNjZXB0X3Blcm1pc3Npb25zGAUgASgIEhsKE3dvb2Rob3VzZV9jbGllbnRfaWQYBiABKAkiTAoPSW5zdGFsbFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiVgoWQ29uZmlndXJlQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSEwoLY29uZmlnX2pzb24YAiABKAkSFAoMZGV2aWNlX3BhdGhzGAMgAygJIlQKF0NvbmZpZ3VyZUNsaWVudFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQibwoQVW5pbnN0YWxsUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSNwoEZGF0YRgDIAEoDjIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5EYXRhT25Vbmluc3RhbGxKBAgCEANSCWtlZXBfZGF0YSITChFVbmluc3RhbGxSZXNwb25zZSInChJTdGFydENsaWVudFJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJIlAKE1N0YXJ0Q2xpZW50UmVzcG9uc2USOQoGY2xpZW50GAEgASgLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudCImChFTdG9wQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkiTwoSU3RvcENsaWVudFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiKQoUUmVzdGFydENsaWVudFJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJIlIKFVJlc3RhcnRDbGllbnRSZXNwb25zZRI5CgZjbGllbnQYASABKAsyKS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuSW5zdGFsbGVkQ2xpZW50IhYKFExpc3RJbnN0YWxsZWRSZXF1ZXN0IlMKFUxpc3RJbnN0YWxsZWRSZXNwb25zZRI6CgdjbGllbnRzGAEgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudCIXChVXYXRjaEluc3RhbGxlZFJlcXVlc3QiZwoWV2F0Y2hJbnN0YWxsZWRSZXNwb25zZRI6CgdjbGllbnRzGAEgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudBIRCgloZWFydGJlYXQYAiABKAgi7AIKD0luc3RhbGxlZENsaWVudBIRCgljbGllbnRfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRraW5kGAMgASgJEg8KB3ZlcnNpb24YBCABKAkSDQoFaW1hZ2UYBSABKAkSEwoLY29uZmlnX2pzb24YBiABKAkSFAoMZGV2aWNlX3BhdGhzGAcgAygJEkAKC3Blcm1pc3Npb25zGAggASgLMisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNsaWVudFBlcm1pc3Npb25zEhcKD2Rlc2lyZWRfcnVubmluZxgJIAEoCBIXCg9pbnN0YWxsZWRfYXRfbXMYCiABKBISFQoNdXBkYXRlZF9hdF9tcxgLIAEoEhI3CgVzdGF0ZRgMIAEoCzIoLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db250YWluZXJTdGF0ZRIbChN3b29kaG91c2VfY2xpZW50X2lkGA0gASgJIv8BCg5Db250YWluZXJTdGF0ZRI5CgZzdGF0dXMYASABKA4yKS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ29udGFpbmVyU3RhdHVzEhQKDGNvbnRhaW5lcl9pZBgCIAEoCRIVCg1zdGFydGVkX2F0X21zGAMgASgSEhYKDmZpbmlzaGVkX2F0X21zGAQgASgSEhEKCWV4aXRfY29kZRgFIAEoBRIVCg1yZXN0YXJ0X2NvdW50GAYgASgFEg0KBWVycm9yGAcgASgJEjQKBHB1bGwYCCABKAsyJi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUHVsbFByb2dyZXNzIlwKDFB1bGxQcm9ncmVzcxISCgpieXRlc19kb25lGAEgASgSEhMKC2J5dGVzX3RvdGFsGAIgASgSEhMKC3RvdGFsX2tub3duGAMgASgIEg4KBmV0YV9tcxgEIAEoEiJYChFTdHJlYW1Mb2dzUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDAoEdGFpbBgCIAEoBRIOCgZmb2xsb3cYAyABKAgSEgoKdGltZXN0YW1wcxgEIAEoCCJdCgdMb2dMaW5lEjMKBnN0cmVhbRgBIAEoDjIjLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Mb2dTdHJlYW0SDwoHdGltZV9tcxgCIAEoEhIMCgRsaW5lGAMgASgJKlkKCkVuZ2luZUtpbmQSGwoXRU5HSU5FX0tJTkRfVU5TUEVDSUZJRUQQABIWChJFTkdJTkVfS0lORF9QT0RNQU4QARIWChJFTkdJTkVfS0lORF9ET0NLRVIQAipuCg9EYXRhT25Vbmluc3RhbGwSIQodREFUQV9PTl9VTklOU1RBTExfVU5TUEVDSUZJRUQQABIaChZEQVRBX09OX1VOSU5TVEFMTF9LRUVQEAESHAoYREFUQV9PTl9VTklOU1RBTExfREVMRVRFEAIqhQIKD0NvbnRhaW5lclN0YXR1cxIgChxDT05UQUlORVJfU1RBVFVTX1VOU1BFQ0lGSUVEEAASHAoYQ09OVEFJTkVSX1NUQVRVU19NSVNTSU5HEAESHAoYQ09OVEFJTkVSX1NUQVRVU19DUkVBVEVEEAISHAoYQ09OVEFJTkVSX1NUQVRVU19SVU5OSU5HEAMSHwobQ09OVEFJTkVSX1NUQVRVU19SRVNUQVJUSU5HEAQSGwoXQ09OVEFJTkVSX1NUQVRVU19FWElURUQQBRIcChhDT05UQUlORVJfU1RBVFVTX1BVTExJTkcQBhIaChZDT05UQUlORVJfU1RBVFVTX0VSUk9SEAcqVQoJTG9nU3RyZWFtEhoKFkxPR19TVFJFQU1fVU5TUEVDSUZJRUQQABIVChFMT0dfU1RSRUFNX1NURE9VVBABEhUKEUxPR19TVFJFQU1fU1RERVJSEAIyywkKFENsaWVudEluc3RhbGxTZXJ2aWNlEnYKD0dldEVuZ2luZVN0YXR1cxIwLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRFbmdpbmVTdGF0dXNSZXF1ZXN0GjEud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldEVuZ2luZVN0YXR1c1Jlc3BvbnNlEm0KDEdldENhdGFsb2d1ZRItLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRDYXRhbG9ndWVSZXF1ZXN0Gi4ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldENhdGFsb2d1ZVJlc3BvbnNlEl4KB0luc3RhbGwSKC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuSW5zdGFsbFJlcXVlc3QaKS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuSW5zdGFsbFJlc3BvbnNlEnYKD0NvbmZpZ3VyZUNsaWVudBIwLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db25maWd1cmVDbGllbnRSZXF1ZXN0GjEud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNvbmZpZ3VyZUNsaWVudFJlc3BvbnNlEmQKCVVuaW5zdGFsbBIqLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Vbmluc3RhbGxSZXF1ZXN0Gisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlVuaW5zdGFsbFJlc3BvbnNlEmoKC1N0YXJ0Q2xpZW50Eiwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN0YXJ0Q2xpZW50UmVxdWVzdBotLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TdGFydENsaWVudFJlc3BvbnNlEmcKClN0b3BDbGllbnQSKy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3RvcENsaWVudFJlcXVlc3QaLC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3RvcENsaWVudFJlc3BvbnNlEnAKDVJlc3RhcnRDbGllbnQSLi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUmVzdGFydENsaWVudFJlcXVlc3QaLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUmVzdGFydENsaWVudFJlc3BvbnNlEnAKDUxpc3RJbnN0YWxsZWQSLi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuTGlzdEluc3RhbGxlZFJlcXVlc3QaLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuTGlzdEluc3RhbGxlZFJlc3BvbnNlEnUKDldhdGNoSW5zdGFsbGVkEi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLldhdGNoSW5zdGFsbGVkUmVxdWVzdBowLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5XYXRjaEluc3RhbGxlZFJlc3BvbnNlMAESXgoKU3RyZWFtTG9ncxIrLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TdHJlYW1Mb2dzUmVxdWVzdBohLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Mb2dMaW5lMAFCPVo7Z2l0aHViLmNvbS9qaW1qaWJvbmUvd29vZGhvdXNlLWFwaS9nby92Mi9jbGllbnRzO2NsaWVudHNhcGliBnByb3RvMw");
+  fileDesc("Ch1jbGllbnRzL2luc3RhbGxfc2VydmljZS5wcm90bxIYd29vZGhvdXNlLmFwaS52Mi5jbGllbnRzIhgKFkdldEVuZ2luZVN0YXR1c1JlcXVlc3QiuQEKF0dldEVuZ2luZVN0YXR1c1Jlc3BvbnNlEjIKBGtpbmQYASABKA4yJC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuRW5naW5lS2luZBIPCgd2ZXJzaW9uGAIgASgJEhMKC3NvY2tldF9wYXRoGAMgASgJEhAKCHJvb3RsZXNzGAQgASgIEhEKCWF2YWlsYWJsZRgFIAEoCBINCgVlcnJvchgGIAEoCRIQCgh3YXJuaW5ncxgHIAMoCSIUChJHZXRGaXJld2FsbFJlcXVlc3QirQEKE0dldEZpcmV3YWxsUmVzcG9uc2USNAoEbW9kZRgBIAEoDjImLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5GaXJld2FsbE1vZGUSOwoFcnVsZXMYAiADKAsyLC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2xpZW50RmlyZXdhbGxSdWxlEg8KB2FwcGxpZWQYAyABKAgSEgoKbGFzdF9lcnJvchgEIAEoCSImChNHZXRDYXRhbG9ndWVSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgixQEKFEdldENhdGFsb2d1ZVJlc3BvbnNlEg8KB2NoYW5uZWwYASABKAkSDgoGc2VyaWFsGAIgASgEEhEKCWlzc3VlZF9tcxgDIAEoEhISCgpleHBpcmVzX21zGAQgASgSEhUKDWZldGNoZWRfYXRfbXMYBSABKBISEgoKbGFzdF9lcnJvchgGIAEoCRI6CgdjbGllbnRzGAcgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNhdGFsb2d1ZUNsaWVudCK6AQoPQ2F0YWxvZ3VlQ2xpZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEa2luZBgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRIRCglwdWJsaXNoZXIYBSABKAkSPAoIdmVyc2lvbnMYBiADKAsyKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2F0YWxvZ3VlVmVyc2lvbhIZChFpbnN0YWxsZWRfdmVyc2lvbhgHIAEoCSL6AQoQQ2F0YWxvZ3VlVmVyc2lvbhIPCgd2ZXJzaW9uGAEgASgJEg0KBWltYWdlGAIgASgJEhQKDHB1Ymxpc2hlZF9tcxgDIAEoEhIQCghjb3JlX2FwaRgEIAEoCRISCgpjb21wYXRpYmxlGAUgASgIEhsKE2luY29tcGF0aWJsZV9yZWFzb24YBiABKAkSDwoHcmV2b2tlZBgHIAEoCBJACgtwZXJtaXNzaW9ucxgIIAEoCzIrLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5DbGllbnRQZXJtaXNzaW9ucxIaChJjb25maWdfc2NoZW1hX2pzb24YCSABKAkimgEKEUNsaWVudFBlcm1pc3Npb25zEg8KB25ldHdvcmsYASABKAkSOwoHZGV2aWNlcxgCIAMoCzIqLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5EZXZpY2VQZXJtaXNzaW9uEjcKBXBvcnRzGAMgAygLMigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlBvcnRQZXJtaXNzaW9uIkUKDlBvcnRQZXJtaXNzaW9uEhAKCHByb3RvY29sGAEgASgJEgwKBHBvcnQYAiABKA0SEwoLZGVzY3JpcHRpb24YAyABKAkiNQoQRGV2aWNlUGVybWlzc2lvbhIMCgRraW5kGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIpgBCg5JbnN0YWxsUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRITCgtjb25maWdfanNvbhgDIAEoCRIUCgxkZXZpY2VfcGF0aHMYBCADKAkSGgoSYWNjZXB0X3Blcm1pc3Npb25zGAUgASgIEhsKE3dvb2Rob3VzZV9jbGllbnRfaWQYBiABKAkiTAoPSW5zdGFsbFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiVgoWQ29uZmlndXJlQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSEwoLY29uZmlnX2pzb24YAiABKAkSFAoMZGV2aWNlX3BhdGhzGAMgAygJIlQKF0NvbmZpZ3VyZUNsaWVudFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQibwoQVW5pbnN0YWxsUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSNwoEZGF0YRgDIAEoDjIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5EYXRhT25Vbmluc3RhbGxKBAgCEANSCWtlZXBfZGF0YSITChFVbmluc3RhbGxSZXNwb25zZSInChJTdGFydENsaWVudFJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJIlAKE1N0YXJ0Q2xpZW50UmVzcG9uc2USOQoGY2xpZW50GAEgASgLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudCImChFTdG9wQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkiTwoSU3RvcENsaWVudFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiKQoUUmVzdGFydENsaWVudFJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJIlIKFVJlc3RhcnRDbGllbnRSZXNwb25zZRI5CgZjbGllbnQYASABKAsyKS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuSW5zdGFsbGVkQ2xpZW50IhYKFExpc3RJbnN0YWxsZWRSZXF1ZXN0IlMKFUxpc3RJbnN0YWxsZWRSZXNwb25zZRI6CgdjbGllbnRzGAEgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudCIXChVXYXRjaEluc3RhbGxlZFJlcXVlc3QiZwoWV2F0Y2hJbnN0YWxsZWRSZXNwb25zZRI6CgdjbGllbnRzGAEgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudBIRCgloZWFydGJlYXQYAiABKAgi7AIKD0luc3RhbGxlZENsaWVudBIRCgljbGllbnRfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRraW5kGAMgASgJEg8KB3ZlcnNpb24YBCABKAkSDQoFaW1hZ2UYBSABKAkSEwoLY29uZmlnX2pzb24YBiABKAkSFAoMZGV2aWNlX3BhdGhzGAcgAygJEkAKC3Blcm1pc3Npb25zGAggASgLMisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNsaWVudFBlcm1pc3Npb25zEhcKD2Rlc2lyZWRfcnVubmluZxgJIAEoCBIXCg9pbnN0YWxsZWRfYXRfbXMYCiABKBISFQoNdXBkYXRlZF9hdF9tcxgLIAEoEhI3CgVzdGF0ZRgMIAEoCzIoLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db250YWluZXJTdGF0ZRIbChN3b29kaG91c2VfY2xpZW50X2lkGA0gASgJIv8BCg5Db250YWluZXJTdGF0ZRI5CgZzdGF0dXMYASABKA4yKS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ29udGFpbmVyU3RhdHVzEhQKDGNvbnRhaW5lcl9pZBgCIAEoCRIVCg1zdGFydGVkX2F0X21zGAMgASgSEhYKDmZpbmlzaGVkX2F0X21zGAQgASgSEhEKCWV4aXRfY29kZRgFIAEoBRIVCg1yZXN0YXJ0X2NvdW50GAYgASgFEg0KBWVycm9yGAcgASgJEjQKBHB1bGwYCCABKAsyJi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUHVsbFByb2dyZXNzIlwKDFB1bGxQcm9ncmVzcxISCgpieXRlc19kb25lGAEgASgSEhMKC2J5dGVzX3RvdGFsGAIgASgSEhMKC3RvdGFsX2tub3duGAMgASgIEg4KBmV0YV9tcxgEIAEoEiJYChFTdHJlYW1Mb2dzUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDAoEdGFpbBgCIAEoBRIOCgZmb2xsb3cYAyABKAgSEgoKdGltZXN0YW1wcxgEIAEoCCJdCgdMb2dMaW5lEjMKBnN0cmVhbRgBIAEoDjIjLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Mb2dTdHJlYW0SDwoHdGltZV9tcxgCIAEoEhIMCgRsaW5lGAMgASgJKlkKCkVuZ2luZUtpbmQSGwoXRU5HSU5FX0tJTkRfVU5TUEVDSUZJRUQQABIWChJFTkdJTkVfS0lORF9QT0RNQU4QARIWChJFTkdJTkVfS0lORF9ET0NLRVIQAiplCgxGaXJld2FsbE1vZGUSHQoZRklSRVdBTExfTU9ERV9VTlNQRUNJRklFRBAAEhwKGEZJUkVXQUxMX01PREVfT1NfTUFOQUdFRBABEhgKFEZJUkVXQUxMX01PREVfTUFOVUFMEAIqbgoPRGF0YU9uVW5pbnN0YWxsEiEKHURBVEFfT05fVU5JTlNUQUxMX1VOU1BFQ0lGSUVEEAASGgoWREFUQV9PTl9VTklOU1RBTExfS0VFUBABEhwKGERBVEFfT05fVU5JTlNUQUxMX0RFTEVURRACKoUCCg9Db250YWluZXJTdGF0dXMSIAocQ09OVEFJTkVSX1NUQVRVU19VTlNQRUNJRklFRBAAEhwKGENPTlRBSU5FUl9TVEFUVVNfTUlTU0lORxABEhwKGENPTlRBSU5FUl9TVEFUVVNfQ1JFQVRFRBACEhwKGENPTlRBSU5FUl9TVEFUVVNfUlVOTklORxADEh8KG0NPTlRBSU5FUl9TVEFUVVNfUkVTVEFSVElORxAEEhsKF0NPTlRBSU5FUl9TVEFUVVNfRVhJVEVEEAUSHAoYQ09OVEFJTkVSX1NUQVRVU19QVUxMSU5HEAYSGgoWQ09OVEFJTkVSX1NUQVRVU19FUlJPUhAHKlUKCUxvZ1N0cmVhbRIaChZMT0dfU1RSRUFNX1VOU1BFQ0lGSUVEEAASFQoRTE9HX1NUUkVBTV9TVERPVVQQARIVChFMT0dfU1RSRUFNX1NUREVSUhACMrcKChRDbGllbnRJbnN0YWxsU2VydmljZRJ2Cg9HZXRFbmdpbmVTdGF0dXMSMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0RW5naW5lU3RhdHVzUmVxdWVzdBoxLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRFbmdpbmVTdGF0dXNSZXNwb25zZRJtCgxHZXRDYXRhbG9ndWUSLS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0Q2F0YWxvZ3VlUmVxdWVzdBouLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRDYXRhbG9ndWVSZXNwb25zZRJeCgdJbnN0YWxsEigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxSZXF1ZXN0Gikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxSZXNwb25zZRJ2Cg9Db25maWd1cmVDbGllbnQSMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ29uZmlndXJlQ2xpZW50UmVxdWVzdBoxLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db25maWd1cmVDbGllbnRSZXNwb25zZRJkCglVbmluc3RhbGwSKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuVW5pbnN0YWxsUmVxdWVzdBorLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Vbmluc3RhbGxSZXNwb25zZRJqCgtTdGFydENsaWVudBIsLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TdGFydENsaWVudFJlcXVlc3QaLS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3RhcnRDbGllbnRSZXNwb25zZRJnCgpTdG9wQ2xpZW50Eisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN0b3BDbGllbnRSZXF1ZXN0Giwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN0b3BDbGllbnRSZXNwb25zZRJwCg1SZXN0YXJ0Q2xpZW50Ei4ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlc3RhcnRDbGllbnRSZXF1ZXN0Gi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlc3RhcnRDbGllbnRSZXNwb25zZRJwCg1MaXN0SW5zdGFsbGVkEi4ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxpc3RJbnN0YWxsZWRSZXF1ZXN0Gi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxpc3RJbnN0YWxsZWRSZXNwb25zZRJ1Cg5XYXRjaEluc3RhbGxlZBIvLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5XYXRjaEluc3RhbGxlZFJlcXVlc3QaMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuV2F0Y2hJbnN0YWxsZWRSZXNwb25zZTABEl4KClN0cmVhbUxvZ3MSKy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3RyZWFtTG9nc1JlcXVlc3QaIS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuTG9nTGluZTABEmoKC0dldEZpcmV3YWxsEiwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldEZpcmV3YWxsUmVxdWVzdBotLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRGaXJld2FsbFJlc3BvbnNlQj1aO2dpdGh1Yi5jb20vamltamlib25lL3dvb2Rob3VzZS1hcGkvZ28vdjIvY2xpZW50cztjbGllbnRzYXBpYgZwcm90bzM", [file_clients_system_service]);
 
 /**
  * @generated from message woodhouse.api.v2.clients.GetEngineStatusRequest
@@ -78,6 +80,59 @@ export const GetEngineStatusResponseSchema: GenMessage<GetEngineStatusResponse> 
   messageDesc(file_clients_install_service, 1);
 
 /**
+ * @generated from message woodhouse.api.v2.clients.GetFirewallRequest
+ */
+export type GetFirewallRequest = Message<"woodhouse.api.v2.clients.GetFirewallRequest"> & {
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.GetFirewallRequest.
+ * Use `create(GetFirewallRequestSchema)` to create a new message.
+ */
+export const GetFirewallRequestSchema: GenMessage<GetFirewallRequest> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 2);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.GetFirewallResponse
+ */
+export type GetFirewallResponse = Message<"woodhouse.api.v2.clients.GetFirewallResponse"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.FirewallMode mode = 1;
+   */
+  mode: FirewallMode;
+
+  /**
+   * The complete desired set: every port of every installed client, running
+   * or stopped.
+   *
+   * @generated from field: repeated woodhouse.api.v2.clients.ClientFirewallRule rules = 2;
+   */
+  rules: ClientFirewallRule[];
+
+  /**
+   * OS_MANAGED only: true once the agent has accepted the current set.
+   *
+   * @generated from field: bool applied = 3;
+   */
+  applied: boolean;
+
+  /**
+   * OS_MANAGED only: why the last push to the agent failed, empty if it
+   * succeeded or none was tried yet.
+   *
+   * @generated from field: string last_error = 4;
+   */
+  lastError: string;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.GetFirewallResponse.
+ * Use `create(GetFirewallResponseSchema)` to create a new message.
+ */
+export const GetFirewallResponseSchema: GenMessage<GetFirewallResponse> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 3);
+
+/**
  * @generated from message woodhouse.api.v2.clients.GetCatalogueRequest
  */
 export type GetCatalogueRequest = Message<"woodhouse.api.v2.clients.GetCatalogueRequest"> & {
@@ -94,7 +149,7 @@ export type GetCatalogueRequest = Message<"woodhouse.api.v2.clients.GetCatalogue
  * Use `create(GetCatalogueRequestSchema)` to create a new message.
  */
 export const GetCatalogueRequestSchema: GenMessage<GetCatalogueRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 2);
+  messageDesc(file_clients_install_service, 4);
 
 /**
  * @generated from message woodhouse.api.v2.clients.GetCatalogueResponse
@@ -148,7 +203,7 @@ export type GetCatalogueResponse = Message<"woodhouse.api.v2.clients.GetCatalogu
  * Use `create(GetCatalogueResponseSchema)` to create a new message.
  */
 export const GetCatalogueResponseSchema: GenMessage<GetCatalogueResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 3);
+  messageDesc(file_clients_install_service, 5);
 
 /**
  * @generated from message woodhouse.api.v2.clients.CatalogueClient
@@ -201,7 +256,7 @@ export type CatalogueClient = Message<"woodhouse.api.v2.clients.CatalogueClient"
  * Use `create(CatalogueClientSchema)` to create a new message.
  */
 export const CatalogueClientSchema: GenMessage<CatalogueClient> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 4);
+  messageDesc(file_clients_install_service, 6);
 
 /**
  * @generated from message woodhouse.api.v2.clients.CatalogueVersion
@@ -266,7 +321,7 @@ export type CatalogueVersion = Message<"woodhouse.api.v2.clients.CatalogueVersio
  * Use `create(CatalogueVersionSchema)` to create a new message.
  */
 export const CatalogueVersionSchema: GenMessage<CatalogueVersion> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 5);
+  messageDesc(file_clients_install_service, 7);
 
 /**
  * @generated from message woodhouse.api.v2.clients.ClientPermissions
@@ -283,6 +338,14 @@ export type ClientPermissions = Message<"woodhouse.api.v2.clients.ClientPermissi
    * @generated from field: repeated woodhouse.api.v2.clients.DevicePermission devices = 2;
    */
   devices: DevicePermission[];
+
+  /**
+   * Inbound ports opened on the local network. Only with network "host".
+   * Granting the network permission grants the ports.
+   *
+   * @generated from field: repeated woodhouse.api.v2.clients.PortPermission ports = 3;
+   */
+  ports: PortPermission[];
 };
 
 /**
@@ -290,7 +353,38 @@ export type ClientPermissions = Message<"woodhouse.api.v2.clients.ClientPermissi
  * Use `create(ClientPermissionsSchema)` to create a new message.
  */
 export const ClientPermissionsSchema: GenMessage<ClientPermissions> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 6);
+  messageDesc(file_clients_install_service, 8);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.PortPermission
+ */
+export type PortPermission = Message<"woodhouse.api.v2.clients.PortPermission"> & {
+  /**
+   * "udp" or "tcp".
+   *
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * 1-65535.
+   *
+   * @generated from field: uint32 port = 2;
+   */
+  port: number;
+
+  /**
+   * @generated from field: string description = 3;
+   */
+  description: string;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.PortPermission.
+ * Use `create(PortPermissionSchema)` to create a new message.
+ */
+export const PortPermissionSchema: GenMessage<PortPermission> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 9);
 
 /**
  * @generated from message woodhouse.api.v2.clients.DevicePermission
@@ -314,7 +408,7 @@ export type DevicePermission = Message<"woodhouse.api.v2.clients.DevicePermissio
  * Use `create(DevicePermissionSchema)` to create a new message.
  */
 export const DevicePermissionSchema: GenMessage<DevicePermission> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 7);
+  messageDesc(file_clients_install_service, 10);
 
 /**
  * @generated from message woodhouse.api.v2.clients.InstallRequest
@@ -373,7 +467,7 @@ export type InstallRequest = Message<"woodhouse.api.v2.clients.InstallRequest"> 
  * Use `create(InstallRequestSchema)` to create a new message.
  */
 export const InstallRequestSchema: GenMessage<InstallRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 8);
+  messageDesc(file_clients_install_service, 11);
 
 /**
  * @generated from message woodhouse.api.v2.clients.InstallResponse
@@ -390,7 +484,7 @@ export type InstallResponse = Message<"woodhouse.api.v2.clients.InstallResponse"
  * Use `create(InstallResponseSchema)` to create a new message.
  */
 export const InstallResponseSchema: GenMessage<InstallResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 9);
+  messageDesc(file_clients_install_service, 12);
 
 /**
  * @generated from message woodhouse.api.v2.clients.ConfigureClientRequest
@@ -423,7 +517,7 @@ export type ConfigureClientRequest = Message<"woodhouse.api.v2.clients.Configure
  * Use `create(ConfigureClientRequestSchema)` to create a new message.
  */
 export const ConfigureClientRequestSchema: GenMessage<ConfigureClientRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 10);
+  messageDesc(file_clients_install_service, 13);
 
 /**
  * @generated from message woodhouse.api.v2.clients.ConfigureClientResponse
@@ -440,7 +534,7 @@ export type ConfigureClientResponse = Message<"woodhouse.api.v2.clients.Configur
  * Use `create(ConfigureClientResponseSchema)` to create a new message.
  */
 export const ConfigureClientResponseSchema: GenMessage<ConfigureClientResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 11);
+  messageDesc(file_clients_install_service, 14);
 
 /**
  * @generated from message woodhouse.api.v2.clients.UninstallRequest
@@ -464,7 +558,7 @@ export type UninstallRequest = Message<"woodhouse.api.v2.clients.UninstallReques
  * Use `create(UninstallRequestSchema)` to create a new message.
  */
 export const UninstallRequestSchema: GenMessage<UninstallRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 12);
+  messageDesc(file_clients_install_service, 15);
 
 /**
  * @generated from message woodhouse.api.v2.clients.UninstallResponse
@@ -477,7 +571,7 @@ export type UninstallResponse = Message<"woodhouse.api.v2.clients.UninstallRespo
  * Use `create(UninstallResponseSchema)` to create a new message.
  */
 export const UninstallResponseSchema: GenMessage<UninstallResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 13);
+  messageDesc(file_clients_install_service, 16);
 
 /**
  * @generated from message woodhouse.api.v2.clients.StartClientRequest
@@ -494,7 +588,7 @@ export type StartClientRequest = Message<"woodhouse.api.v2.clients.StartClientRe
  * Use `create(StartClientRequestSchema)` to create a new message.
  */
 export const StartClientRequestSchema: GenMessage<StartClientRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 14);
+  messageDesc(file_clients_install_service, 17);
 
 /**
  * @generated from message woodhouse.api.v2.clients.StartClientResponse
@@ -511,7 +605,7 @@ export type StartClientResponse = Message<"woodhouse.api.v2.clients.StartClientR
  * Use `create(StartClientResponseSchema)` to create a new message.
  */
 export const StartClientResponseSchema: GenMessage<StartClientResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 15);
+  messageDesc(file_clients_install_service, 18);
 
 /**
  * @generated from message woodhouse.api.v2.clients.StopClientRequest
@@ -528,7 +622,7 @@ export type StopClientRequest = Message<"woodhouse.api.v2.clients.StopClientRequ
  * Use `create(StopClientRequestSchema)` to create a new message.
  */
 export const StopClientRequestSchema: GenMessage<StopClientRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 16);
+  messageDesc(file_clients_install_service, 19);
 
 /**
  * @generated from message woodhouse.api.v2.clients.StopClientResponse
@@ -545,7 +639,7 @@ export type StopClientResponse = Message<"woodhouse.api.v2.clients.StopClientRes
  * Use `create(StopClientResponseSchema)` to create a new message.
  */
 export const StopClientResponseSchema: GenMessage<StopClientResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 17);
+  messageDesc(file_clients_install_service, 20);
 
 /**
  * @generated from message woodhouse.api.v2.clients.RestartClientRequest
@@ -562,7 +656,7 @@ export type RestartClientRequest = Message<"woodhouse.api.v2.clients.RestartClie
  * Use `create(RestartClientRequestSchema)` to create a new message.
  */
 export const RestartClientRequestSchema: GenMessage<RestartClientRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 18);
+  messageDesc(file_clients_install_service, 21);
 
 /**
  * @generated from message woodhouse.api.v2.clients.RestartClientResponse
@@ -579,7 +673,7 @@ export type RestartClientResponse = Message<"woodhouse.api.v2.clients.RestartCli
  * Use `create(RestartClientResponseSchema)` to create a new message.
  */
 export const RestartClientResponseSchema: GenMessage<RestartClientResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 19);
+  messageDesc(file_clients_install_service, 22);
 
 /**
  * @generated from message woodhouse.api.v2.clients.ListInstalledRequest
@@ -592,7 +686,7 @@ export type ListInstalledRequest = Message<"woodhouse.api.v2.clients.ListInstall
  * Use `create(ListInstalledRequestSchema)` to create a new message.
  */
 export const ListInstalledRequestSchema: GenMessage<ListInstalledRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 20);
+  messageDesc(file_clients_install_service, 23);
 
 /**
  * @generated from message woodhouse.api.v2.clients.ListInstalledResponse
@@ -609,7 +703,7 @@ export type ListInstalledResponse = Message<"woodhouse.api.v2.clients.ListInstal
  * Use `create(ListInstalledResponseSchema)` to create a new message.
  */
 export const ListInstalledResponseSchema: GenMessage<ListInstalledResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 21);
+  messageDesc(file_clients_install_service, 24);
 
 /**
  * @generated from message woodhouse.api.v2.clients.WatchInstalledRequest
@@ -622,7 +716,7 @@ export type WatchInstalledRequest = Message<"woodhouse.api.v2.clients.WatchInsta
  * Use `create(WatchInstalledRequestSchema)` to create a new message.
  */
 export const WatchInstalledRequestSchema: GenMessage<WatchInstalledRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 22);
+  messageDesc(file_clients_install_service, 25);
 
 /**
  * @generated from message woodhouse.api.v2.clients.WatchInstalledResponse
@@ -650,7 +744,7 @@ export type WatchInstalledResponse = Message<"woodhouse.api.v2.clients.WatchInst
  * Use `create(WatchInstalledResponseSchema)` to create a new message.
  */
 export const WatchInstalledResponseSchema: GenMessage<WatchInstalledResponse> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 23);
+  messageDesc(file_clients_install_service, 26);
 
 /**
  * @generated from message woodhouse.api.v2.clients.InstalledClient
@@ -734,7 +828,7 @@ export type InstalledClient = Message<"woodhouse.api.v2.clients.InstalledClient"
  * Use `create(InstalledClientSchema)` to create a new message.
  */
 export const InstalledClientSchema: GenMessage<InstalledClient> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 24);
+  messageDesc(file_clients_install_service, 27);
 
 /**
  * @generated from message woodhouse.api.v2.clients.ContainerState
@@ -790,7 +884,7 @@ export type ContainerState = Message<"woodhouse.api.v2.clients.ContainerState"> 
  * Use `create(ContainerStateSchema)` to create a new message.
  */
 export const ContainerStateSchema: GenMessage<ContainerState> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 25);
+  messageDesc(file_clients_install_service, 28);
 
 /**
  * @generated from message woodhouse.api.v2.clients.PullProgress
@@ -826,7 +920,7 @@ export type PullProgress = Message<"woodhouse.api.v2.clients.PullProgress"> & {
  * Use `create(PullProgressSchema)` to create a new message.
  */
 export const PullProgressSchema: GenMessage<PullProgress> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 26);
+  messageDesc(file_clients_install_service, 29);
 
 /**
  * @generated from message woodhouse.api.v2.clients.StreamLogsRequest
@@ -860,7 +954,7 @@ export type StreamLogsRequest = Message<"woodhouse.api.v2.clients.StreamLogsRequ
  * Use `create(StreamLogsRequestSchema)` to create a new message.
  */
 export const StreamLogsRequestSchema: GenMessage<StreamLogsRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 27);
+  messageDesc(file_clients_install_service, 30);
 
 /**
  * @generated from message woodhouse.api.v2.clients.LogLine
@@ -891,7 +985,7 @@ export type LogLine = Message<"woodhouse.api.v2.clients.LogLine"> & {
  * Use `create(LogLineSchema)` to create a new message.
  */
 export const LogLineSchema: GenMessage<LogLine> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 28);
+  messageDesc(file_clients_install_service, 31);
 
 /**
  * @generated from enum woodhouse.api.v2.clients.EngineKind
@@ -918,6 +1012,36 @@ export enum EngineKind {
  */
 export const EngineKindSchema: GenEnum<EngineKind> = /*@__PURE__*/
   enumDesc(file_clients_install_service, 0);
+
+/**
+ * @generated from enum woodhouse.api.v2.clients.FirewallMode
+ */
+export enum FirewallMode {
+  /**
+   * @generated from enum value: FIREWALL_MODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Core hands the rules to the woodhouse-os agent, which applies them.
+   *
+   * @generated from enum value: FIREWALL_MODE_OS_MANAGED = 1;
+   */
+  OS_MANAGED = 1,
+
+  /**
+   * Core cannot change the firewall; the user applies the rules by hand.
+   *
+   * @generated from enum value: FIREWALL_MODE_MANUAL = 2;
+   */
+  MANUAL = 2,
+}
+
+/**
+ * Describes the enum woodhouse.api.v2.clients.FirewallMode.
+ */
+export const FirewallModeSchema: GenEnum<FirewallMode> = /*@__PURE__*/
+  enumDesc(file_clients_install_service, 1);
 
 /**
  * @generated from enum woodhouse.api.v2.clients.DataOnUninstall
@@ -949,7 +1073,7 @@ export enum DataOnUninstall {
  * Describes the enum woodhouse.api.v2.clients.DataOnUninstall.
  */
 export const DataOnUninstallSchema: GenEnum<DataOnUninstall> = /*@__PURE__*/
-  enumDesc(file_clients_install_service, 1);
+  enumDesc(file_clients_install_service, 2);
 
 /**
  * @generated from enum woodhouse.api.v2.clients.ContainerStatus
@@ -1002,7 +1126,7 @@ export enum ContainerStatus {
  * Describes the enum woodhouse.api.v2.clients.ContainerStatus.
  */
 export const ContainerStatusSchema: GenEnum<ContainerStatus> = /*@__PURE__*/
-  enumDesc(file_clients_install_service, 2);
+  enumDesc(file_clients_install_service, 3);
 
 /**
  * @generated from enum woodhouse.api.v2.clients.LogStream
@@ -1028,7 +1152,7 @@ export enum LogStream {
  * Describes the enum woodhouse.api.v2.clients.LogStream.
  */
 export const LogStreamSchema: GenEnum<LogStream> = /*@__PURE__*/
-  enumDesc(file_clients_install_service, 3);
+  enumDesc(file_clients_install_service, 4);
 
 /**
  * ClientInstallService installs official woodhouse clients (bridges and
@@ -1159,6 +1283,17 @@ export const ClientInstallService: GenService<{
     methodKind: "server_streaming";
     input: typeof StreamLogsRequestSchema;
     output: typeof LogLineSchema;
+  },
+  /**
+   * Get the firewall rules the installed clients need and who applies
+   * them: the woodhouse-os agent, or the user by hand.
+   *
+   * @generated from rpc woodhouse.api.v2.clients.ClientInstallService.GetFirewall
+   */
+  getFirewall: {
+    methodKind: "unary";
+    input: typeof GetFirewallRequestSchema;
+    output: typeof GetFirewallResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_clients_install_service, 0);

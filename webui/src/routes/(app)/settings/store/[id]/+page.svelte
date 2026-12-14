@@ -10,6 +10,7 @@
 	import * as Card from '$lib/components/ui/card';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { formatTime } from '$lib/components/wh/store/format';
+	import FirewallSection from '$lib/components/wh/store/firewall-section.svelte';
 	import LifecycleButtons from '$lib/components/wh/store/lifecycle-buttons.svelte';
 	import LogsView from '$lib/components/wh/store/logs-view.svelte';
 	import PermissionsList from '$lib/components/wh/store/permissions-list.svelte';
@@ -161,6 +162,13 @@
 			<Card.Header><Card.Title class="text-base">Permissions</Card.Title></Card.Header>
 			<Card.Content><PermissionsList permissions={client.permissions} /></Card.Content>
 		</Card.Root>
+
+		{#if (client.permissions?.ports ?? []).length > 0}
+			<Card.Root id="firewall">
+				<Card.Header><Card.Title class="text-base">Firewall</Card.Title></Card.Header>
+				<Card.Content><FirewallSection {client} /></Card.Content>
+			</Card.Root>
+		{/if}
 
 		<Card.Root id="settings">
 			<Card.Header><Card.Title class="text-base">Settings</Card.Title></Card.Header>

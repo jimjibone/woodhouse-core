@@ -24,6 +24,15 @@
 		<span class="font-medium">Network</span>
 		<span class={wide ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>{network}</span>
 	</li>
+	{#each permissions?.ports ?? [] as port, i (i)}
+		<li class="flex gap-2" data-testid="port-permission">
+			<span class="font-medium">Port</span>
+			<span class="text-muted-foreground">
+				Opens {port.protocol.toUpperCase()}
+				{port.port} on the local network: {port.description}
+			</span>
+		</li>
+	{/each}
 	{#each permissions?.devices ?? [] as dev, i (i)}
 		<li class="flex gap-2">
 			<span class="font-medium">Device ({dev.kind})</span>
