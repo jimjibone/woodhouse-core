@@ -83,6 +83,22 @@ func (DisabledService) WatchInstalled(*clientsapi.WatchInstalledRequest, clients
 	return errDisabled
 }
 
+func (DisabledService) Update(context.Context, *clientsapi.UpdateRequest) (*clientsapi.UpdateResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) Rollback(context.Context, *clientsapi.RollbackRequest) (*clientsapi.RollbackResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) SetAutoUpdate(context.Context, *clientsapi.SetAutoUpdateRequest) (*clientsapi.SetAutoUpdateResponse, error) {
+	return nil, errDisabled
+}
+
+func (DisabledService) DismissUpdate(context.Context, *clientsapi.DismissUpdateRequest) (*clientsapi.DismissUpdateResponse, error) {
+	return nil, errDisabled
+}
+
 func (DisabledService) StreamLogs(*clientsapi.StreamLogsRequest, clientsapi.ClientInstallService_StreamLogsServer) error {
 	return errDisabled
 }
@@ -114,6 +130,11 @@ var woodhouseClientIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // requires one to be set; this keeps out anything odd in logs and env.
 func validWoodhouseClientID(id string) bool {
 	return len(id) <= maxWoodhouseClientIDLen && woodhouseClientIDRE.MatchString(id)
+}
+
+// updating is the error for changing a client that is being updated.
+func updating(id string) error {
+	return status.Errorf(codes.FailedPrecondition, "client %q is being updated or rolled back", id)
 }
 
 func notInstalled(id string) error {
@@ -406,6 +427,9 @@ func (s *Service) ConfigureClient(ctx context.Context, req *clientsapi.Configure
 	if c == nil {
 		return nil, notInstalled(id)
 	}
+	if c.Update != nil {
+		return nil, updating(id)
+	}
 	if _, _, err := m.requireEngine(ctx); err != nil {
 		return nil, err
 	}
@@ -471,6 +495,9 @@ func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallReques
 	if c == nil {
 		return nil, notInstalled(id)
 	}
+	if c.Update != nil {
+		return nil, updating(id)
+	}
 	eng, _, err := m.requireEngine(ctx)
 	if err != nil {
 		return nil, err
@@ -517,6 +544,7 @@ func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallReques
 		return nil, status.Errorf(codes.Internal, "save state: %s", err)
 	}
 	m.removeRuntime(c)
+	m.removeSnapshot(id)
 	return &clientsapi.UninstallResponse{}, nil
 }
 
@@ -526,8 +554,12 @@ func (s *Service) setRunning(ctx context.Context, id string, running, restart bo
 	ctx, cancel := detach(ctx)
 	defer cancel()
 	m := s.m
-	if m.installed(id) == nil {
+	cur := m.installed(id)
+	if cur == nil {
 		return nil, notInstalled(id)
+	}
+	if cur.Update != nil {
+		return nil, updating(id)
 	}
 	if _, _, err := m.requireEngine(ctx); err != nil {
 		return nil, err
@@ -591,6 +623,7 @@ func (m *Manager) listInstalled(ctx context.Context) []*clientsapi.InstalledClie
 
 // view is the client as reported over the API, with its live container.
 func (m *Manager) view(ctx context.Context, c *InstalledState) *clientsapi.InstalledClient {
+	state := m.containerState(ctx, c.ClientID)
 	return &clientsapi.InstalledClient{
 		ClientId:          c.ClientID,
 		WoodhouseClientId: c.WoodhouseClientID,
@@ -604,7 +637,8 @@ func (m *Manager) view(ctx context.Context, c *InstalledState) *clientsapi.Insta
 		DesiredRunning:    c.DesiredRunning,
 		InstalledAtMs:     c.InstalledAt.UnixMilli(),
 		UpdatedAtMs:       c.UpdatedAt.UnixMilli(),
-		State:             m.containerState(ctx, c.ClientID),
+		State:             state,
+		Update:            m.updateView(c, state),
 	}
 }
 
@@ -625,6 +659,7 @@ func (m *Manager) containerState(ctx context.Context, id string) *clientsapi.Con
 		return out
 	}
 	list, err := m.clientContainers(ctx, eng, id)
+	list = withoutTemp(list)
 	if err == nil && len(list) > 0 {
 		var info engine.ContainerInfo
 		if info, err = eng.InspectContainer(ctx, list[0].ID); err == nil {
@@ -678,6 +713,7 @@ func (s *Service) StreamLogs(req *clientsapi.StreamLogsRequest, stream clientsap
 	if err != nil {
 		return fail(ctx, err)
 	}
+	list = withoutTemp(list)
 	if len(list) == 0 {
 		return status.Errorf(codes.FailedPrecondition, "client %q has no container yet", id)
 	}
@@ -697,4 +733,15 @@ func (s *Service) StreamLogs(req *clientsapi.StreamLogsRequest, stream clientsap
 		return fail(ctx, err)
 	}
 	return nil
+}
+
+// withoutTemp drops the containers made only to copy data.
+func withoutTemp(list []engine.ContainerSummary) []engine.ContainerSummary {
+	out := list[:0:0]
+	for _, it := range list {
+		if it.Labels[labelRole] != roleTemp {
+			out = append(out, it)
+		}
+	}
+	return out
 }

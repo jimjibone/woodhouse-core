@@ -62,6 +62,12 @@ type Options struct {
 	Opener   Opener
 	HTTP     *http.Client
 	Now      func() time.Time
+	// Notifier raises admin notifications (an update needs approval, was
+	// applied or was rolled back). Nil means none are raised.
+	Notifier Notifier
+	// Location is the time zone of the update window. Nil means the host's
+	// local zone.
+	Location *time.Location
 }
 
 // Manager holds the desired state and reconciles containers to it.
@@ -123,6 +129,22 @@ type Manager struct {
 
 	// reconcileMu serialises reconciles and the RPCs that change containers.
 	reconcileMu sync.Mutex
+
+	// Updates; see update.go.
+	upd         updateOptions
+	snapshotDir string
+	notifier    Notifier
+	loc         *time.Location
+	// running are the clients an update goroutine is driving; updPulls are
+	// the image pulls of updates, by client id. Both are guarded by mu.
+	running  map[string]bool
+	updPulls map[string]*pull
+	// stepHook, if set, is called before each update step and aborts the
+	// update if it fails, leaving the saved state as a crash would. For
+	// tests.
+	stepHook func(clientID, step string) error
+	// freeSpace reports the bytes free where snapshots are kept.
+	freeSpace func(dir string) (uint64, error)
 }
 
 // clientStatus is what is only known in memory.
@@ -171,6 +193,14 @@ func New(opts Options) (*Manager, error) {
 		stallTimeout: pullStallTimeout,
 		pulls:        map[string]*pull{},
 
+		upd:         newUpdateOptions(opts.Config.Updates),
+		snapshotDir: filepath.Join(opts.ConfigDir, "client-snapshots"),
+		notifier:    opts.Notifier,
+		loc:         opts.Location,
+		running:     map[string]bool{},
+		updPulls:    map[string]*pull{},
+		freeSpace:   freeSpace,
+
 		firewall: opts.Firewall,
 		fwKick:   make(chan struct{}, 1),
 
@@ -180,6 +210,9 @@ func New(opts Options) (*Manager, error) {
 	}
 	if m.now == nil {
 		m.now = time.Now
+	}
+	if m.loc == nil {
+		m.loc = time.Local
 	}
 	if m.opener == nil {
 		m.opener = DefaultOpener
@@ -256,11 +289,18 @@ func (m *Manager) Run(ctx context.Context) {
 	defer cancel()
 	defer context.AfterFunc(m.bg, cancel)()
 
+	// An update or rollback that a restart interrupted carries on.
+	m.resumeUpdates()
+
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		m.refreshLoop(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		m.updateLoop(ctx)
 	}()
 	go func() {
 		defer wg.Done()
@@ -285,9 +325,13 @@ func (m *Manager) refreshLoop(ctx context.Context) {
 }
 
 func (m *Manager) refreshCatalogue(ctx context.Context) {
-	if err := m.cat.Refresh(ctx); err != nil && ctx.Err() == nil {
-		log.Warnf("installer: catalogue refresh failed: %s", err)
+	if err := m.cat.Refresh(ctx); err != nil {
+		if ctx.Err() == nil {
+			log.Warnf("installer: catalogue refresh failed: %s", err)
+		}
+		return
 	}
+	m.checkUpdates(ctx)
 }
 
 func (m *Manager) reconcileLoop(ctx context.Context) {
@@ -678,6 +722,10 @@ func isStartable(state string) bool {
 // doReconcileClient reconciles one client. waiting is true if it started or
 // joined an image pull; the client is reconciled again when that ends.
 func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) (waiting bool, err error) {
+	if c.Update.ownsContainer() {
+		// The update owns the container until it switches the state.
+		return false, nil
+	}
 	list, err := eng.ListContainers(ctx, []string{
 		labelInstance + "=" + m.instanceID,
 		labelClient + "=" + c.ClientID,

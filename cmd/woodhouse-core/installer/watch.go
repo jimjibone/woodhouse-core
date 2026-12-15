@@ -31,7 +31,7 @@ func (m *Manager) changes() <-chan struct{} {
 
 func anyPulling(list []*clientsapi.InstalledClient) bool {
 	for _, c := range list {
-		if c.GetState().GetStatus() == clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING {
+		if c.GetState().GetStatus() == clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING || c.GetUpdate().GetPull() != nil {
 			return true
 		}
 	}

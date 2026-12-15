@@ -48,6 +48,22 @@ func TestLifecycle(t *testing.T) {
 		t.Error("IsPaired wrong")
 	}
 
+	if lc.IsOnline("client-1") || lc.IsOnline("nobody") {
+		t.Error("IsOnline wrong before connecting")
+	}
+	if err := cm.SetClientOnline("client-1", true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !lc.IsOnline("client-1") || lc.IsOnline("client-2") {
+		t.Error("IsOnline wrong while connected")
+	}
+	if err := cm.SetClientOnline("client-1", false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if lc.IsOnline("client-1") {
+		t.Error("IsOnline wrong after disconnecting")
+	}
+
 	// Revoke keeps the record and devices but ends the credentials.
 	td, _ := jwt.GenerateTokens("client-1")
 	if err := lc.Revoke("client-1"); err != nil {

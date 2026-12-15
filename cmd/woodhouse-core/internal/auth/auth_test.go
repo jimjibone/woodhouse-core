@@ -201,6 +201,7 @@ func TestClientInstallServiceIsAdminOnlyUserMethod(t *testing.T) {
 	for _, rpc := range []string{
 		"GetEngineStatus", "GetCatalogue", "Install", "ConfigureClient", "Uninstall",
 		"StartClient", "StopClient", "RestartClient", "ListInstalled", "WatchInstalled", "StreamLogs",
+		"GetFirewall", "Update", "Rollback", "SetAutoUpdate", "DismissUpdate",
 	} {
 		method := "/woodhouse.api.v2.clients.ClientInstallService/" + rpc
 		if !IsUserMethod(method) {

@@ -1,8 +1,10 @@
 package installer
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,10 +45,25 @@ type fakeEngine struct {
 	nextID     int
 	logs       []engine.LogLine
 	pingErr    error
+
+	// Data volumes, as the tar the archive API moves in and out.
+	volData  map[string][]byte
+	volSizes map[string]int64 // What VolumeSize reports; absent means unknown.
+	// archiveSize, if set, makes CopyFrom return that many bytes.
+	archiveSize int64
+	copyFromErr error
+	copyToErr   error
+	restarts    map[string]int  // Restart count by container name; others report 2.
+	exitOnStart map[string]bool // Images whose containers exit as soon as they start.
+	onStart     func(c *fakeContainer)
+	onStop      func(c *fakeContainer)
 }
 
 func newFakeEngine() *fakeEngine {
-	return &fakeEngine{images: map[string]bool{}, arch: "amd64", volumes: map[string]map[string]string{}}
+	return &fakeEngine{
+		images: map[string]bool{}, arch: "amd64", volumes: map[string]map[string]string{},
+		volData: map[string][]byte{}, volSizes: map[string]int64{}, restarts: map[string]int{}, exitOnStart: map[string]bool{},
+	}
 }
 
 func (f *fakeEngine) record(format string, args ...any) {
@@ -174,25 +191,38 @@ func (f *fakeEngine) CreateContainer(ctx context.Context, name string, req engin
 
 func (f *fakeEngine) StartContainer(ctx context.Context, id string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.record("start %s", id)
 	c := f.find(id)
 	if c == nil {
+		f.mu.Unlock()
 		return engine.ErrNotFound
 	}
 	c.state = "running"
+	if f.exitOnStart[c.req.Image] {
+		c.state = "exited"
+	}
+	hook := f.onStart
+	f.mu.Unlock()
+	if hook != nil {
+		hook(c)
+	}
 	return nil
 }
 
 func (f *fakeEngine) StopContainer(ctx context.Context, id string, timeout int) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.record("stop %s", id)
 	c := f.find(id)
 	if c == nil {
+		f.mu.Unlock()
 		return engine.ErrNotFound
 	}
 	c.state = "exited"
+	hook := f.onStop
+	f.mu.Unlock()
+	if hook != nil {
+		hook(c)
+	}
 	return nil
 }
 
@@ -228,7 +258,11 @@ func (f *fakeEngine) InspectContainer(ctx context.Context, id string) (engine.Co
 	if c == nil {
 		return engine.ContainerInfo{}, engine.ErrNotFound
 	}
-	return engine.ContainerInfo{ID: c.id, Name: c.name, Labels: c.req.Labels, Status: c.state, ExitCode: 3, StartedAtMs: 1000, RestartCount: 2}, nil
+	restarts := 2
+	if n, ok := f.restarts[c.name]; ok {
+		restarts = n
+	}
+	return engine.ContainerInfo{ID: c.id, Name: c.name, Labels: c.req.Labels, Status: c.state, ExitCode: 3, StartedAtMs: 1000, RestartCount: restarts}, nil
 }
 
 func matchLabels(have map[string]string, want []string) bool {
@@ -271,6 +305,10 @@ func (f *fakeEngine) CreateVolume(ctx context.Context, name string, labels map[s
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("volume-create %s", name)
+	// Creating a volume that exists changes nothing, as in the engines.
+	if _, ok := f.volumes[name]; !ok {
+		delete(f.volData, name)
+	}
 	f.volumes[name] = labels
 	return nil
 }
@@ -283,6 +321,7 @@ func (f *fakeEngine) RemoveVolume(ctx context.Context, name string) error {
 		return engine.ErrNotFound
 	}
 	delete(f.volumes, name)
+	delete(f.volData, name)
 	return nil
 }
 
@@ -296,6 +335,63 @@ func (f *fakeEngine) ListVolumes(ctx context.Context, labels []string) ([]string
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeEngine) VolumeSize(ctx context.Context, name string) (int64, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n, ok := f.volSizes[name]
+	return n, ok, nil
+}
+
+// dataVolume is the volume a container mounts at /data.
+func (f *fakeEngine) dataVolume(c *fakeContainer) string {
+	for _, m := range c.req.HostConfig.Mounts {
+		if m.Target == dataMount {
+			return m.Source
+		}
+	}
+	return ""
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+func (f *fakeEngine) CopyFrom(ctx context.Context, id, path string) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("copy-from %s %s", id, path)
+	c := f.find(id)
+	if c == nil {
+		return nil, engine.ErrNotFound
+	}
+	if f.copyFromErr != nil {
+		return nil, f.copyFromErr
+	}
+	if f.archiveSize > 0 {
+		return io.NopCloser(io.LimitReader(zeroReader{}, f.archiveSize)), nil
+	}
+	return io.NopCloser(bytes.NewReader(f.volData[f.dataVolume(c)])), nil
+}
+
+func (f *fakeEngine) CopyTo(ctx context.Context, id, path string, tar io.Reader) error {
+	body, err := io.ReadAll(tar)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("copy-to %s %s", id, path)
+	c := f.find(id)
+	if c == nil {
+		return engine.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if f.copyToErr != nil {
+		return f.copyToErr
+	}
+	f.volData[f.dataVolume(c)] = body
+	return nil
 }
 
 // --- The harness: a manager, a fake engine and a catalogue server.
@@ -406,13 +502,28 @@ func (f *fakeServer) served() int {
 // fakePairing records calls and reports the clients in paired.
 type fakePairing struct {
 	mu       sync.Mutex
+	online   map[string]bool
 	paired   map[string]bool
 	revoked  []string
 	deleted  []string
 	revokeFn func(id string) error
 }
 
-func newFakePairing() *fakePairing { return &fakePairing{paired: map[string]bool{}} }
+func newFakePairing() *fakePairing {
+	return &fakePairing{paired: map[string]bool{}, online: map[string]bool{}}
+}
+
+func (f *fakePairing) IsOnline(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.online[id]
+}
+
+func (f *fakePairing) setOnline(id string, online bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.online[id] = online
+}
 
 func (f *fakePairing) IsPaired(id string) bool {
 	f.mu.Lock()
@@ -477,11 +588,39 @@ type harness struct {
 	body  []byte
 	sig   []byte
 	fail  int // Status served instead of the catalogue, if not zero.
+
+	updates func(*config.InstallerUpdatesConfig) // Adjusts the update config.
+	notes   *fakeNotifier
+	serial  uint64
+	revoked []string // Revoked images, for publish.
+}
+
+// fakeNotifier collects the installer's notices.
+type fakeNotifier struct {
+	mu      sync.Mutex
+	notices []Notice
+}
+
+func (f *fakeNotifier) Notify(n Notice) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notices = append(f.notices, n)
+}
+
+func (f *fakeNotifier) all() []Notice {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Notice(nil), f.notices...)
 }
 
 type harnessOption func(*harness)
 
 func withInfo(info engine.Info) harnessOption { return func(h *harness) { h.info = info } }
+
+// withUpdates adjusts the update config before the manager is made.
+func withUpdates(f func(*config.InstallerUpdatesConfig)) harnessOption {
+	return func(h *harness) { h.updates = f }
+}
 
 func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	t.Helper()
@@ -492,7 +631,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	h := &harness{
 		t: t, dir: t.TempDir(), eng: newFakeEngine(),
 		info:  engine.Info{Kind: engine.KindPodman, Version: "5.4.0", Arch: "amd64", Rootless: true, SocketPath: "/run/example.sock"},
-		clock: new(time.Time),
+		clock: new(time.Time), notes: &fakeNotifier{},
 	}
 	*h.clock = testNow
 	if h.pub, err = sign.ParsePublicKey(pubText); err != nil {
@@ -537,6 +676,9 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 		RuntimeDir: h.run,
 		Enabled:    true, Channel: "beta", CatalogueURL: h.srv.URL + "/channels/{channel}/index.json",
 	}
+	if h.updates != nil {
+		h.updates(&h.cfg.Updates)
+	}
 	if err := h.cfg.Verify(); err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +697,8 @@ func (h *harness) newManager() *Manager {
 		Opener: func(ctx context.Context, configured string) (engine.Engine, engine.Info, error) {
 			return h.eng, h.info, nil
 		},
-		Now: func() time.Time { return *h.clock },
+		Now:      func() time.Time { return *h.clock },
+		Notifier: h.notes, Location: time.UTC,
 	})
 	if err != nil {
 		h.t.Fatal(err)

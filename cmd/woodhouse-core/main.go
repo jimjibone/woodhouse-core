@@ -380,6 +380,9 @@ func main() {
 						Tokens:  pairTokens,
 						Pairing: clients.NewLifecycle(clientManager, clientJwtManager, deviceManager),
 						Keys:    keys,
+						// Updates that need approval, were applied or were
+						// rolled back are notified to admins.
+						Notifier: installerNotifier{manager: notificationManager},
 					}
 					// With an agent (woodhouse-os) the agent applies the
 					// client firewall rules; otherwise the web UI shows

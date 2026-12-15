@@ -27,6 +27,7 @@ const (
 
 	roleClient = "client"
 	roleData   = "data"
+	roleTemp   = "temp" // A container made to copy /data, never started.
 )
 
 const (

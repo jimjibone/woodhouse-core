@@ -25,6 +25,12 @@ func (l *Lifecycle) IsPaired(clientID string) bool {
 	return c != nil && c.Paired
 }
 
+// IsOnline reports whether the client is connected to core.
+func (l *Lifecycle) IsOnline(clientID string) bool {
+	c := l.clientManager.FindClient(clientID)
+	return c != nil && c.Online
+}
+
 // Revoke unpairs the client and revokes its credentials, as the UI's unpair
 // does. The record and its devices stay. An unknown client is not an error.
 func (l *Lifecycle) Revoke(clientID string) error {

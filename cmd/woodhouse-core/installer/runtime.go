@@ -40,6 +40,8 @@ type Server interface {
 // credentials. clients.Lifecycle is one.
 type Pairing interface {
 	IsPaired(id string) bool
+	// IsOnline reports whether the client is connected to core now.
+	IsOnline(id string) bool
 	Revoke(id string) error
 	RevokeAndDelete(id string) error
 }
