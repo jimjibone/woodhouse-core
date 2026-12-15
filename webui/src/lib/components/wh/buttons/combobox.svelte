@@ -15,11 +15,20 @@
 	let {
 		options,
 		value = $bindable(),
-		withSearch = false
+		withSearch = false,
+		id = undefined,
+		ariaLabel = undefined,
+		class: className = '',
+		contentClass = ''
 	}: {
 		options: ComboOption[];
 		value: any;
 		withSearch?: boolean;
+		// Optional, so a label can point at the trigger and a long list can be wider.
+		id?: string;
+		ariaLabel?: string;
+		class?: string;
+		contentClass?: string;
 	} = $props();
 
 	let open = $state(false);
@@ -43,8 +52,10 @@
 		{#snippet child({ props })}
 			<Button
 				{...props}
+				{id}
+				aria-label={ariaLabel}
 				variant="outline"
-				class="w-[200px] justify-between cursor-pointer"
+				class={cn('w-[200px] justify-between cursor-pointer', className)}
 				role="combobox"
 				aria-expanded={open}
 			>
@@ -53,7 +64,7 @@
 			</Button>
 		{/snippet}
 	</Popover.Trigger>
-	<Popover.Content class="w-[200px] p-0">
+	<Popover.Content class={cn('w-[200px] p-0', contentClass)}>
 		<Command.Root>
 			{#if withSearch}
 				<Command.Input placeholder="Search..." />

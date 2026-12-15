@@ -156,7 +156,9 @@
 		</p>
 	{:else if ustate === UpdateState.SCHEDULED}
 		<p class="text-sm">
-			Updates automatically in the nightly window{#if Number(u?.nextWindowMs ?? 0n) > 0}
+			Updates automatically in the <a href="/settings/system#window" class="underline underline-offset-2"
+				>update window</a
+			>{#if Number(u?.nextWindowMs ?? 0n) > 0}
 				(next {formatTime(u?.nextWindowMs ?? 0n)}){/if}. The client restarts briefly.
 			{#if u?.installedRevoked}
 				Because the installed version was withdrawn, the update is applied straight away.
@@ -273,8 +275,10 @@
 		<Field.Content>
 			<Field.Label for="auto-update-{autoId}">Automatic updates</Field.Label>
 			<Field.Description>
-				Applies updates that need no new permissions in the nightly window. Updates that need approval always wait for
-				an admin.
+				Applies updates that need no new permissions in the <a
+					href="/settings/system#window"
+					class="underline underline-offset-2">update window</a
+				>. Updates that need approval always wait for an admin.
 			</Field.Description>
 		</Field.Content>
 		<Switch
