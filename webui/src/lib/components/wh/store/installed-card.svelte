@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ContainerStatus, type InstalledClient } from '$lib/api/v2/clients/install_service_pb';
+	import { ContainerStatus, UpdatePhase, UpdateState, type InstalledClient } from '$lib/api/v2/clients/install_service_pb';
 	import type { Client } from '$lib/api/v2/clients/client_pb';
 	import { Badge } from '$lib/components/ui/badge';
 	import Button from '$lib/components/ui/button/button.svelte';
@@ -7,6 +7,7 @@
 	import LifecycleButtons from './lifecycle-buttons.svelte';
 	import PullProgress from './pull-progress.svelte';
 	import StatusBadge from './status-badge.svelte';
+	import UpdateBadge from './update-badge.svelte';
 	import Uptime from './uptime.svelte';
 
 	let {
@@ -34,6 +35,7 @@
 			<Badge variant="secondary">{client.kind}</Badge>
 			<span class="text-xs text-muted-foreground">{client.version}</span>
 			<StatusBadge {client} />
+			<UpdateBadge {client} />
 			{#if cs?.status === ContainerStatus.RUNNING}
 				<Badge variant="outline" class={connected ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground'}>
 					{connected ? 'Connected' : 'Not connected'}
@@ -44,6 +46,9 @@
 	<Card.Content class="grid gap-2">
 		{#if cs?.status === ContainerStatus.PULLING}
 			<PullProgress pull={cs.pull} />
+		{/if}
+		{#if client.update?.state === UpdateState.UPDATING && client.update.phase === UpdatePhase.PULLING}
+			<PullProgress pull={client.update.pull} />
 		{/if}
 		<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
 			<Uptime {client} />

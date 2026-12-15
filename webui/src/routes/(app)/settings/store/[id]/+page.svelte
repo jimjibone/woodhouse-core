@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
-	import { ContainerStatus, type InstalledClient } from '$lib/api/v2/clients/install_service_pb';
+	import { ContainerStatus, UpdateState, type InstalledClient } from '$lib/api/v2/clients/install_service_pb';
 	import type { Client } from '$lib/api/v2/clients/client_pb';
 	import { Badge } from '$lib/components/ui/badge';
 	import Button from '$lib/components/ui/button/button.svelte';
@@ -17,9 +17,12 @@
 	import PullProgress from '$lib/components/wh/store/pull-progress.svelte';
 	import SettingsSection from '$lib/components/wh/store/settings-section.svelte';
 	import StatusBadge from '$lib/components/wh/store/status-badge.svelte';
+	import UpdateBadge from '$lib/components/wh/store/update-badge.svelte';
+	import UpdateSection from '$lib/components/wh/store/update-section.svelte';
 	import StoreStatus from '$lib/components/wh/store/store-status.svelte';
 	import UninstallDialog from '$lib/components/wh/store/uninstall-dialog.svelte';
 	import Uptime from '$lib/components/wh/store/uptime.svelte';
+	import { userData } from '$lib/stores/auth-store';
 	import { ClientsStore } from '$lib/stores/clients-stream';
 	import { useConnectionContext } from '$lib/stores/connection-status.svelte';
 	import { InstalledStore } from '$lib/stores/installed-stream';
@@ -104,6 +107,7 @@
 					<Badge variant="secondary">{client.kind}</Badge>
 					<span class="text-sm text-muted-foreground">{client.version}</span>
 					<StatusBadge {client} />
+					<UpdateBadge {client} />
 					{#if cs?.status === ContainerStatus.RUNNING}
 						<Badge
 							variant="outline"
@@ -155,6 +159,15 @@
 						<dd>{formatTime(cs.startedAtMs)}</dd>
 					{/if}
 				</dl>
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root id="updates">
+			<Card.Header><Card.Title class="text-base">Updates</Card.Title></Card.Header>
+			<Card.Content>
+				{#key (client.update?.availableVersion ?? '') + ':' + (client.update?.state === UpdateState.NEEDS_APPROVAL)}
+					<UpdateSection {client} canEdit={$userData.role === 'admin'} />
+				{/key}
 			</Card.Content>
 		</Card.Root>
 
