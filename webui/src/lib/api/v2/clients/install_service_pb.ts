@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file clients/install_service.proto.
  */
 export const file_clients_install_service: GenFile = /*@__PURE__*/
-  fileDesc("Ch1jbGllbnRzL2luc3RhbGxfc2VydmljZS5wcm90bxIYd29vZGhvdXNlLmFwaS52Mi5jbGllbnRzIhgKFkdldEVuZ2luZVN0YXR1c1JlcXVlc3QiuQEKF0dldEVuZ2luZVN0YXR1c1Jlc3BvbnNlEjIKBGtpbmQYASABKA4yJC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuRW5naW5lS2luZBIPCgd2ZXJzaW9uGAIgASgJEhMKC3NvY2tldF9wYXRoGAMgASgJEhAKCHJvb3RsZXNzGAQgASgIEhEKCWF2YWlsYWJsZRgFIAEoCBINCgVlcnJvchgGIAEoCRIQCgh3YXJuaW5ncxgHIAMoCSIUChJHZXRGaXJld2FsbFJlcXVlc3QirQEKE0dldEZpcmV3YWxsUmVzcG9uc2USNAoEbW9kZRgBIAEoDjImLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5GaXJld2FsbE1vZGUSOwoFcnVsZXMYAiADKAsyLC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2xpZW50RmlyZXdhbGxSdWxlEg8KB2FwcGxpZWQYAyABKAgSEgoKbGFzdF9lcnJvchgEIAEoCSImChNHZXRDYXRhbG9ndWVSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgixQEKFEdldENhdGFsb2d1ZVJlc3BvbnNlEg8KB2NoYW5uZWwYASABKAkSDgoGc2VyaWFsGAIgASgEEhEKCWlzc3VlZF9tcxgDIAEoEhISCgpleHBpcmVzX21zGAQgASgSEhUKDWZldGNoZWRfYXRfbXMYBSABKBISEgoKbGFzdF9lcnJvchgGIAEoCRI6CgdjbGllbnRzGAcgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNhdGFsb2d1ZUNsaWVudCK6AQoPQ2F0YWxvZ3VlQ2xpZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEa2luZBgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRIRCglwdWJsaXNoZXIYBSABKAkSPAoIdmVyc2lvbnMYBiADKAsyKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2F0YWxvZ3VlVmVyc2lvbhIZChFpbnN0YWxsZWRfdmVyc2lvbhgHIAEoCSL6AQoQQ2F0YWxvZ3VlVmVyc2lvbhIPCgd2ZXJzaW9uGAEgASgJEg0KBWltYWdlGAIgASgJEhQKDHB1Ymxpc2hlZF9tcxgDIAEoEhIQCghjb3JlX2FwaRgEIAEoCRISCgpjb21wYXRpYmxlGAUgASgIEhsKE2luY29tcGF0aWJsZV9yZWFzb24YBiABKAkSDwoHcmV2b2tlZBgHIAEoCBJACgtwZXJtaXNzaW9ucxgIIAEoCzIrLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5DbGllbnRQZXJtaXNzaW9ucxIaChJjb25maWdfc2NoZW1hX2pzb24YCSABKAkimgEKEUNsaWVudFBlcm1pc3Npb25zEg8KB25ldHdvcmsYASABKAkSOwoHZGV2aWNlcxgCIAMoCzIqLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5EZXZpY2VQZXJtaXNzaW9uEjcKBXBvcnRzGAMgAygLMigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlBvcnRQZXJtaXNzaW9uIkUKDlBvcnRQZXJtaXNzaW9uEhAKCHByb3RvY29sGAEgASgJEgwKBHBvcnQYAiABKA0SEwoLZGVzY3JpcHRpb24YAyABKAkiNQoQRGV2aWNlUGVybWlzc2lvbhIMCgRraW5kGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIpgBCg5JbnN0YWxsUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRITCgtjb25maWdfanNvbhgDIAEoCRIUCgxkZXZpY2VfcGF0aHMYBCADKAkSGgoSYWNjZXB0X3Blcm1pc3Npb25zGAUgASgIEhsKE3dvb2Rob3VzZV9jbGllbnRfaWQYBiABKAkiTAoPSW5zdGFsbFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiVgoWQ29uZmlndXJlQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSEwoLY29uZmlnX2pzb24YAiABKAkSFAoMZGV2aWNlX3BhdGhzGAMgAygJIlQKF0NvbmZpZ3VyZUNsaWVudFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQibwoQVW5pbnN0YWxsUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSNwoEZGF0YRgDIAEoDjIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5EYXRhT25Vbmluc3RhbGxKBAgCEANSCWtlZXBfZGF0YSITChFVbmluc3RhbGxSZXNwb25zZSInChJTdGFydENsaWVudFJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJIlAKE1N0YXJ0Q2xpZW50UmVzcG9uc2USOQoGY2xpZW50GAEgASgLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudCImChFTdG9wQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkiTwoSU3RvcENsaWVudFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiKQoUUmVzdGFydENsaWVudFJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJIlIKFVJlc3RhcnRDbGllbnRSZXNwb25zZRI5CgZjbGllbnQYASABKAsyKS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuSW5zdGFsbGVkQ2xpZW50IhYKFExpc3RJbnN0YWxsZWRSZXF1ZXN0IlMKFUxpc3RJbnN0YWxsZWRSZXNwb25zZRI6CgdjbGllbnRzGAEgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudCIXChVXYXRjaEluc3RhbGxlZFJlcXVlc3QiZwoWV2F0Y2hJbnN0YWxsZWRSZXNwb25zZRI6CgdjbGllbnRzGAEgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudBIRCgloZWFydGJlYXQYAiABKAgi7AIKD0luc3RhbGxlZENsaWVudBIRCgljbGllbnRfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRraW5kGAMgASgJEg8KB3ZlcnNpb24YBCABKAkSDQoFaW1hZ2UYBSABKAkSEwoLY29uZmlnX2pzb24YBiABKAkSFAoMZGV2aWNlX3BhdGhzGAcgAygJEkAKC3Blcm1pc3Npb25zGAggASgLMisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNsaWVudFBlcm1pc3Npb25zEhcKD2Rlc2lyZWRfcnVubmluZxgJIAEoCBIXCg9pbnN0YWxsZWRfYXRfbXMYCiABKBISFQoNdXBkYXRlZF9hdF9tcxgLIAEoEhI3CgVzdGF0ZRgMIAEoCzIoLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db250YWluZXJTdGF0ZRIbChN3b29kaG91c2VfY2xpZW50X2lkGA0gASgJIv8BCg5Db250YWluZXJTdGF0ZRI5CgZzdGF0dXMYASABKA4yKS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ29udGFpbmVyU3RhdHVzEhQKDGNvbnRhaW5lcl9pZBgCIAEoCRIVCg1zdGFydGVkX2F0X21zGAMgASgSEhYKDmZpbmlzaGVkX2F0X21zGAQgASgSEhEKCWV4aXRfY29kZRgFIAEoBRIVCg1yZXN0YXJ0X2NvdW50GAYgASgFEg0KBWVycm9yGAcgASgJEjQKBHB1bGwYCCABKAsyJi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUHVsbFByb2dyZXNzIlwKDFB1bGxQcm9ncmVzcxISCgpieXRlc19kb25lGAEgASgSEhMKC2J5dGVzX3RvdGFsGAIgASgSEhMKC3RvdGFsX2tub3duGAMgASgIEg4KBmV0YV9tcxgEIAEoEiJYChFTdHJlYW1Mb2dzUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDAoEdGFpbBgCIAEoBRIOCgZmb2xsb3cYAyABKAgSEgoKdGltZXN0YW1wcxgEIAEoCCJdCgdMb2dMaW5lEjMKBnN0cmVhbRgBIAEoDjIjLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Mb2dTdHJlYW0SDwoHdGltZV9tcxgCIAEoEhIMCgRsaW5lGAMgASgJKlkKCkVuZ2luZUtpbmQSGwoXRU5HSU5FX0tJTkRfVU5TUEVDSUZJRUQQABIWChJFTkdJTkVfS0lORF9QT0RNQU4QARIWChJFTkdJTkVfS0lORF9ET0NLRVIQAiplCgxGaXJld2FsbE1vZGUSHQoZRklSRVdBTExfTU9ERV9VTlNQRUNJRklFRBAAEhwKGEZJUkVXQUxMX01PREVfT1NfTUFOQUdFRBABEhgKFEZJUkVXQUxMX01PREVfTUFOVUFMEAIqbgoPRGF0YU9uVW5pbnN0YWxsEiEKHURBVEFfT05fVU5JTlNUQUxMX1VOU1BFQ0lGSUVEEAASGgoWREFUQV9PTl9VTklOU1RBTExfS0VFUBABEhwKGERBVEFfT05fVU5JTlNUQUxMX0RFTEVURRACKoUCCg9Db250YWluZXJTdGF0dXMSIAocQ09OVEFJTkVSX1NUQVRVU19VTlNQRUNJRklFRBAAEhwKGENPTlRBSU5FUl9TVEFUVVNfTUlTU0lORxABEhwKGENPTlRBSU5FUl9TVEFUVVNfQ1JFQVRFRBACEhwKGENPTlRBSU5FUl9TVEFUVVNfUlVOTklORxADEh8KG0NPTlRBSU5FUl9TVEFUVVNfUkVTVEFSVElORxAEEhsKF0NPTlRBSU5FUl9TVEFUVVNfRVhJVEVEEAUSHAoYQ09OVEFJTkVSX1NUQVRVU19QVUxMSU5HEAYSGgoWQ09OVEFJTkVSX1NUQVRVU19FUlJPUhAHKlUKCUxvZ1N0cmVhbRIaChZMT0dfU1RSRUFNX1VOU1BFQ0lGSUVEEAASFQoRTE9HX1NUUkVBTV9TVERPVVQQARIVChFMT0dfU1RSRUFNX1NUREVSUhACMrcKChRDbGllbnRJbnN0YWxsU2VydmljZRJ2Cg9HZXRFbmdpbmVTdGF0dXMSMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0RW5naW5lU3RhdHVzUmVxdWVzdBoxLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRFbmdpbmVTdGF0dXNSZXNwb25zZRJtCgxHZXRDYXRhbG9ndWUSLS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0Q2F0YWxvZ3VlUmVxdWVzdBouLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRDYXRhbG9ndWVSZXNwb25zZRJeCgdJbnN0YWxsEigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxSZXF1ZXN0Gikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxSZXNwb25zZRJ2Cg9Db25maWd1cmVDbGllbnQSMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ29uZmlndXJlQ2xpZW50UmVxdWVzdBoxLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db25maWd1cmVDbGllbnRSZXNwb25zZRJkCglVbmluc3RhbGwSKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuVW5pbnN0YWxsUmVxdWVzdBorLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Vbmluc3RhbGxSZXNwb25zZRJqCgtTdGFydENsaWVudBIsLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TdGFydENsaWVudFJlcXVlc3QaLS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3RhcnRDbGllbnRSZXNwb25zZRJnCgpTdG9wQ2xpZW50Eisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN0b3BDbGllbnRSZXF1ZXN0Giwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN0b3BDbGllbnRSZXNwb25zZRJwCg1SZXN0YXJ0Q2xpZW50Ei4ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlc3RhcnRDbGllbnRSZXF1ZXN0Gi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlc3RhcnRDbGllbnRSZXNwb25zZRJwCg1MaXN0SW5zdGFsbGVkEi4ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxpc3RJbnN0YWxsZWRSZXF1ZXN0Gi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxpc3RJbnN0YWxsZWRSZXNwb25zZRJ1Cg5XYXRjaEluc3RhbGxlZBIvLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5XYXRjaEluc3RhbGxlZFJlcXVlc3QaMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuV2F0Y2hJbnN0YWxsZWRSZXNwb25zZTABEl4KClN0cmVhbUxvZ3MSKy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3RyZWFtTG9nc1JlcXVlc3QaIS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuTG9nTGluZTABEmoKC0dldEZpcmV3YWxsEiwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldEZpcmV3YWxsUmVxdWVzdBotLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRGaXJld2FsbFJlc3BvbnNlQj1aO2dpdGh1Yi5jb20vamltamlib25lL3dvb2Rob3VzZS1hcGkvZ28vdjIvY2xpZW50cztjbGllbnRzYXBpYgZwcm90bzM", [file_clients_system_service]);
+  fileDesc("Ch1jbGllbnRzL2luc3RhbGxfc2VydmljZS5wcm90bxIYd29vZGhvdXNlLmFwaS52Mi5jbGllbnRzIhgKFkdldEVuZ2luZVN0YXR1c1JlcXVlc3QiuQEKF0dldEVuZ2luZVN0YXR1c1Jlc3BvbnNlEjIKBGtpbmQYASABKA4yJC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuRW5naW5lS2luZBIPCgd2ZXJzaW9uGAIgASgJEhMKC3NvY2tldF9wYXRoGAMgASgJEhAKCHJvb3RsZXNzGAQgASgIEhEKCWF2YWlsYWJsZRgFIAEoCBINCgVlcnJvchgGIAEoCRIQCgh3YXJuaW5ncxgHIAMoCSIUChJHZXRGaXJld2FsbFJlcXVlc3QirQEKE0dldEZpcmV3YWxsUmVzcG9uc2USNAoEbW9kZRgBIAEoDjImLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5GaXJld2FsbE1vZGUSOwoFcnVsZXMYAiADKAsyLC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2xpZW50RmlyZXdhbGxSdWxlEg8KB2FwcGxpZWQYAyABKAgSEgoKbGFzdF9lcnJvchgEIAEoCSImChNHZXRDYXRhbG9ndWVSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgixQEKFEdldENhdGFsb2d1ZVJlc3BvbnNlEg8KB2NoYW5uZWwYASABKAkSDgoGc2VyaWFsGAIgASgEEhEKCWlzc3VlZF9tcxgDIAEoEhISCgpleHBpcmVzX21zGAQgASgSEhUKDWZldGNoZWRfYXRfbXMYBSABKBISEgoKbGFzdF9lcnJvchgGIAEoCRI6CgdjbGllbnRzGAcgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNhdGFsb2d1ZUNsaWVudCK6AQoPQ2F0YWxvZ3VlQ2xpZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEa2luZBgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRIRCglwdWJsaXNoZXIYBSABKAkSPAoIdmVyc2lvbnMYBiADKAsyKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2F0YWxvZ3VlVmVyc2lvbhIZChFpbnN0YWxsZWRfdmVyc2lvbhgHIAEoCSL6AQoQQ2F0YWxvZ3VlVmVyc2lvbhIPCgd2ZXJzaW9uGAEgASgJEg0KBWltYWdlGAIgASgJEhQKDHB1Ymxpc2hlZF9tcxgDIAEoEhIQCghjb3JlX2FwaRgEIAEoCRISCgpjb21wYXRpYmxlGAUgASgIEhsKE2luY29tcGF0aWJsZV9yZWFzb24YBiABKAkSDwoHcmV2b2tlZBgHIAEoCBJACgtwZXJtaXNzaW9ucxgIIAEoCzIrLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5DbGllbnRQZXJtaXNzaW9ucxIaChJjb25maWdfc2NoZW1hX2pzb24YCSABKAkimgEKEUNsaWVudFBlcm1pc3Npb25zEg8KB25ldHdvcmsYASABKAkSOwoHZGV2aWNlcxgCIAMoCzIqLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5EZXZpY2VQZXJtaXNzaW9uEjcKBXBvcnRzGAMgAygLMigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlBvcnRQZXJtaXNzaW9uIkUKDlBvcnRQZXJtaXNzaW9uEhAKCHByb3RvY29sGAEgASgJEgwKBHBvcnQYAiABKA0SEwoLZGVzY3JpcHRpb24YAyABKAkiNQoQRGV2aWNlUGVybWlzc2lvbhIMCgRraW5kGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIpgBCg5JbnN0YWxsUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRITCgtjb25maWdfanNvbhgDIAEoCRIUCgxkZXZpY2VfcGF0aHMYBCADKAkSGgoSYWNjZXB0X3Blcm1pc3Npb25zGAUgASgIEhsKE3dvb2Rob3VzZV9jbGllbnRfaWQYBiABKAkiTAoPSW5zdGFsbFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiVgoWQ29uZmlndXJlQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSEwoLY29uZmlnX2pzb24YAiABKAkSFAoMZGV2aWNlX3BhdGhzGAMgAygJIlQKF0NvbmZpZ3VyZUNsaWVudFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQibwoQVW5pbnN0YWxsUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSNwoEZGF0YRgDIAEoDjIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5EYXRhT25Vbmluc3RhbGxKBAgCEANSCWtlZXBfZGF0YSITChFVbmluc3RhbGxSZXNwb25zZSInChJTdGFydENsaWVudFJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJIlAKE1N0YXJ0Q2xpZW50UmVzcG9uc2USOQoGY2xpZW50GAEgASgLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudCImChFTdG9wQ2xpZW50UmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkiTwoSU3RvcENsaWVudFJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiKQoUUmVzdGFydENsaWVudFJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJIlIKFVJlc3RhcnRDbGllbnRSZXNwb25zZRI5CgZjbGllbnQYASABKAsyKS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuSW5zdGFsbGVkQ2xpZW50IhYKFExpc3RJbnN0YWxsZWRSZXF1ZXN0IlMKFUxpc3RJbnN0YWxsZWRSZXNwb25zZRI6CgdjbGllbnRzGAEgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudCIXChVXYXRjaEluc3RhbGxlZFJlcXVlc3QiZwoWV2F0Y2hJbnN0YWxsZWRSZXNwb25zZRI6CgdjbGllbnRzGAEgAygLMikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxlZENsaWVudBIRCgloZWFydGJlYXQYAiABKAgipAMKD0luc3RhbGxlZENsaWVudBIRCgljbGllbnRfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRraW5kGAMgASgJEg8KB3ZlcnNpb24YBCABKAkSDQoFaW1hZ2UYBSABKAkSEwoLY29uZmlnX2pzb24YBiABKAkSFAoMZGV2aWNlX3BhdGhzGAcgAygJEkAKC3Blcm1pc3Npb25zGAggASgLMisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNsaWVudFBlcm1pc3Npb25zEhcKD2Rlc2lyZWRfcnVubmluZxgJIAEoCBIXCg9pbnN0YWxsZWRfYXRfbXMYCiABKBISFQoNdXBkYXRlZF9hdF9tcxgLIAEoEhI3CgVzdGF0ZRgMIAEoCzIoLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db250YWluZXJTdGF0ZRIbChN3b29kaG91c2VfY2xpZW50X2lkGA0gASgJEjYKBnVwZGF0ZRgOIAEoCzImLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5DbGllbnRVcGRhdGUi3AUKDENsaWVudFVwZGF0ZRI0CgVzdGF0ZRgBIAEoDjIlLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5VcGRhdGVTdGF0ZRIZChFhdmFpbGFibGVfdmVyc2lvbhgCIAEoCRIXCg9hdmFpbGFibGVfaW1hZ2UYAyABKAkSSgoVYXZhaWxhYmxlX3Blcm1pc3Npb25zGAQgASgLMisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNsaWVudFBlcm1pc3Npb25zEhsKE3Blcm1pc3Npb25faW5jcmVhc2UYBSADKAkSGAoQYXBwcm92YWxfcmVhc29ucxgGIAMoCRIaChJuZWVkc19kZXZpY2VfcGF0aHMYByABKAgSFAoMbmVlZHNfY29uZmlnGAggASgIEhQKDGNvbmZpZ19lcnJvchgJIAEoCRIkChxhdmFpbGFibGVfY29uZmlnX3NjaGVtYV9qc29uGAogASgJEhYKDmJsb2NrZWRfcmVhc29uGAsgASgJEhkKEWluc3RhbGxlZF9yZXZva2VkGAwgASgIEhMKC2F1dG9fdXBkYXRlGA0gASgIEhkKEWRpc21pc3NlZF92ZXJzaW9uGA4gASgJEjQKBXBoYXNlGA8gASgOMiUud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlVwZGF0ZVBoYXNlEhYKDnRhcmdldF92ZXJzaW9uGBAgASgJEjQKBHB1bGwYESABKAsyJi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUHVsbFByb2dyZXNzEhIKCmxhc3RfZXJyb3IYEiABKAkSFgoOZmFpbGVkX3ZlcnNpb24YEyABKAkSGAoQcHJldmlvdXNfdmVyc2lvbhgUIAEoCRIWCg5zbmFwc2hvdF9hdF9tcxgVIAEoEhIUCgxjYW5fcm9sbGJhY2sYFiABKAgSFgoObmV4dF93aW5kb3dfbXMYFyABKBIiegoNVXBkYXRlUmVxdWVzdBIRCgljbGllbnRfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIaChJhY2NlcHRfcGVybWlzc2lvbnMYAyABKAgSFAoMZGV2aWNlX3BhdGhzGAQgAygJEhMKC2NvbmZpZ19qc29uGAUgASgJIksKDlVwZGF0ZVJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiJAoPUm9sbGJhY2tSZXF1ZXN0EhEKCWNsaWVudF9pZBgBIAEoCSJNChBSb2xsYmFja1Jlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiOgoUU2V0QXV0b1VwZGF0ZVJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJEg8KB2VuYWJsZWQYAiABKAgiUgoVU2V0QXV0b1VwZGF0ZVJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQiOgoURGlzbWlzc1VwZGF0ZVJlcXVlc3QSEQoJY2xpZW50X2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkiUgoVRGlzbWlzc1VwZGF0ZVJlc3BvbnNlEjkKBmNsaWVudBgBIAEoCzIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5JbnN0YWxsZWRDbGllbnQi/wEKDkNvbnRhaW5lclN0YXRlEjkKBnN0YXR1cxgBIAEoDjIpLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db250YWluZXJTdGF0dXMSFAoMY29udGFpbmVyX2lkGAIgASgJEhUKDXN0YXJ0ZWRfYXRfbXMYAyABKBISFgoOZmluaXNoZWRfYXRfbXMYBCABKBISEQoJZXhpdF9jb2RlGAUgASgFEhUKDXJlc3RhcnRfY291bnQYBiABKAUSDQoFZXJyb3IYByABKAkSNAoEcHVsbBgIIAEoCzImLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5QdWxsUHJvZ3Jlc3MiXAoMUHVsbFByb2dyZXNzEhIKCmJ5dGVzX2RvbmUYASABKBISEwoLYnl0ZXNfdG90YWwYAiABKBISEwoLdG90YWxfa25vd24YAyABKAgSDgoGZXRhX21zGAQgASgSIlgKEVN0cmVhbUxvZ3NSZXF1ZXN0EhEKCWNsaWVudF9pZBgBIAEoCRIMCgR0YWlsGAIgASgFEg4KBmZvbGxvdxgDIAEoCBISCgp0aW1lc3RhbXBzGAQgASgIIl0KB0xvZ0xpbmUSMwoGc3RyZWFtGAEgASgOMiMud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxvZ1N0cmVhbRIPCgd0aW1lX21zGAIgASgSEgwKBGxpbmUYAyABKAkqWQoKRW5naW5lS2luZBIbChdFTkdJTkVfS0lORF9VTlNQRUNJRklFRBAAEhYKEkVOR0lORV9LSU5EX1BPRE1BThABEhYKEkVOR0lORV9LSU5EX0RPQ0tFUhACKmUKDEZpcmV3YWxsTW9kZRIdChlGSVJFV0FMTF9NT0RFX1VOU1BFQ0lGSUVEEAASHAoYRklSRVdBTExfTU9ERV9PU19NQU5BR0VEEAESGAoURklSRVdBTExfTU9ERV9NQU5VQUwQAipuCg9EYXRhT25Vbmluc3RhbGwSIQodREFUQV9PTl9VTklOU1RBTExfVU5TUEVDSUZJRUQQABIaChZEQVRBX09OX1VOSU5TVEFMTF9LRUVQEAESHAoYREFUQV9PTl9VTklOU1RBTExfREVMRVRFEAIqhwIKC1VwZGF0ZVN0YXRlEhwKGFVQREFURV9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVVQREFURV9TVEFURV9OT05FEAESGgoWVVBEQVRFX1NUQVRFX0FWQUlMQUJMRRACEhoKFlVQREFURV9TVEFURV9TQ0hFRFVMRUQQAxIfChtVUERBVEVfU1RBVEVfTkVFRFNfQVBQUk9WQUwQBBIYChRVUERBVEVfU1RBVEVfQkxPQ0tFRBAFEhkKFVVQREFURV9TVEFURV9VUERBVElORxAGEhwKGFVQREFURV9TVEFURV9ST0xMRURfQkFDSxAHEhcKE1VQREFURV9TVEFURV9GQUlMRUQQCCrUAQoLVXBkYXRlUGhhc2USHAoYVVBEQVRFX1BIQVNFX1VOU1BFQ0lGSUVEEAASGAoUVVBEQVRFX1BIQVNFX1BVTExJTkcQARIZChVVUERBVEVfUEhBU0VfU1RPUFBJTkcQAhIZChVVUERBVEVfUEhBU0VfU05BUFNIT1QQAxIZChVVUERBVEVfUEhBU0VfU1RBUlRJTkcQBBIdChlVUERBVEVfUEhBU0VfSEVBTFRIX0NIRUNLEAUSHQoZVVBEQVRFX1BIQVNFX1JPTExJTkdfQkFDSxAGKoUCCg9Db250YWluZXJTdGF0dXMSIAocQ09OVEFJTkVSX1NUQVRVU19VTlNQRUNJRklFRBAAEhwKGENPTlRBSU5FUl9TVEFUVVNfTUlTU0lORxABEhwKGENPTlRBSU5FUl9TVEFUVVNfQ1JFQVRFRBACEhwKGENPTlRBSU5FUl9TVEFUVVNfUlVOTklORxADEh8KG0NPTlRBSU5FUl9TVEFUVVNfUkVTVEFSVElORxAEEhsKF0NPTlRBSU5FUl9TVEFUVVNfRVhJVEVEEAUSHAoYQ09OVEFJTkVSX1NUQVRVU19QVUxMSU5HEAYSGgoWQ09OVEFJTkVSX1NUQVRVU19FUlJPUhAHKlUKCUxvZ1N0cmVhbRIaChZMT0dfU1RSRUFNX1VOU1BFQ0lGSUVEEAASFQoRTE9HX1NUUkVBTV9TVERPVVQQARIVChFMT0dfU1RSRUFNX1NUREVSUhACMtsNChRDbGllbnRJbnN0YWxsU2VydmljZRJ2Cg9HZXRFbmdpbmVTdGF0dXMSMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0RW5naW5lU3RhdHVzUmVxdWVzdBoxLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRFbmdpbmVTdGF0dXNSZXNwb25zZRJtCgxHZXRDYXRhbG9ndWUSLS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0Q2F0YWxvZ3VlUmVxdWVzdBouLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRDYXRhbG9ndWVSZXNwb25zZRJeCgdJbnN0YWxsEigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxSZXF1ZXN0Gikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkluc3RhbGxSZXNwb25zZRJ2Cg9Db25maWd1cmVDbGllbnQSMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ29uZmlndXJlQ2xpZW50UmVxdWVzdBoxLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Db25maWd1cmVDbGllbnRSZXNwb25zZRJkCglVbmluc3RhbGwSKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuVW5pbnN0YWxsUmVxdWVzdBorLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Vbmluc3RhbGxSZXNwb25zZRJqCgtTdGFydENsaWVudBIsLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TdGFydENsaWVudFJlcXVlc3QaLS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3RhcnRDbGllbnRSZXNwb25zZRJnCgpTdG9wQ2xpZW50Eisud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN0b3BDbGllbnRSZXF1ZXN0Giwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN0b3BDbGllbnRSZXNwb25zZRJwCg1SZXN0YXJ0Q2xpZW50Ei4ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlc3RhcnRDbGllbnRSZXF1ZXN0Gi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlc3RhcnRDbGllbnRSZXNwb25zZRJwCg1MaXN0SW5zdGFsbGVkEi4ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxpc3RJbnN0YWxsZWRSZXF1ZXN0Gi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkxpc3RJbnN0YWxsZWRSZXNwb25zZRJ1Cg5XYXRjaEluc3RhbGxlZBIvLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5XYXRjaEluc3RhbGxlZFJlcXVlc3QaMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuV2F0Y2hJbnN0YWxsZWRSZXNwb25zZTABElsKBlVwZGF0ZRInLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5VcGRhdGVSZXF1ZXN0Gigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlVwZGF0ZVJlc3BvbnNlEmEKCFJvbGxiYWNrEikud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJvbGxiYWNrUmVxdWVzdBoqLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5Sb2xsYmFja1Jlc3BvbnNlEnAKDVNldEF1dG9VcGRhdGUSLi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU2V0QXV0b1VwZGF0ZVJlcXVlc3QaLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU2V0QXV0b1VwZGF0ZVJlc3BvbnNlEnAKDURpc21pc3NVcGRhdGUSLi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuRGlzbWlzc1VwZGF0ZVJlcXVlc3QaLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuRGlzbWlzc1VwZGF0ZVJlc3BvbnNlEl4KClN0cmVhbUxvZ3MSKy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3RyZWFtTG9nc1JlcXVlc3QaIS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuTG9nTGluZTABEmoKC0dldEZpcmV3YWxsEiwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldEZpcmV3YWxsUmVxdWVzdBotLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRGaXJld2FsbFJlc3BvbnNlQj1aO2dpdGh1Yi5jb20vamltamlib25lL3dvb2Rob3VzZS1hcGkvZ28vdjIvY2xpZW50cztjbGllbnRzYXBpYgZwcm90bzM", [file_clients_system_service]);
 
 /**
  * @generated from message woodhouse.api.v2.clients.GetEngineStatusRequest
@@ -821,6 +821,13 @@ export type InstalledClient = Message<"woodhouse.api.v2.clients.InstalledClient"
    * @generated from field: string woodhouse_client_id = 13;
    */
   woodhouseClientId: string;
+
+  /**
+   * Update status; always set.
+   *
+   * @generated from field: woodhouse.api.v2.clients.ClientUpdate update = 14;
+   */
+  update?: ClientUpdate | undefined;
 };
 
 /**
@@ -829,6 +836,366 @@ export type InstalledClient = Message<"woodhouse.api.v2.clients.InstalledClient"
  */
 export const InstalledClientSchema: GenMessage<InstalledClient> = /*@__PURE__*/
   messageDesc(file_clients_install_service, 27);
+
+/**
+ * ClientUpdate is the update status of an installed client.
+ *
+ * @generated from message woodhouse.api.v2.clients.ClientUpdate
+ */
+export type ClientUpdate = Message<"woodhouse.api.v2.clients.ClientUpdate"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.UpdateState state = 1;
+   */
+  state: UpdateState;
+
+  /**
+   * The version Update would install: the newest compatible, not revoked
+   * version newer than the installed one. Empty when state is NONE.
+   *
+   * @generated from field: string available_version = 2;
+   */
+  availableVersion: string;
+
+  /**
+   * @generated from field: string available_image = 3;
+   */
+  availableImage: string;
+
+  /**
+   * The permissions of the available version, for showing the increase.
+   *
+   * @generated from field: woodhouse.api.v2.clients.ClientPermissions available_permissions = 4;
+   */
+  availablePermissions?: ClientPermissions | undefined;
+
+  /**
+   * Human readable ways the available version asks for more than the
+   * installed one (a wider network, new devices, new ports).
+   *
+   * @generated from field: repeated string permission_increase = 5;
+   */
+  permissionIncrease: string[];
+
+  /**
+   * Everything that makes state NEEDS_APPROVAL: the permission increase,
+   * new device permissions, a config that no longer fits the new schema,
+   * or no data snapshot being possible.
+   *
+   * @generated from field: repeated string approval_reasons = 6;
+   */
+  approvalReasons: string[];
+
+  /**
+   * Update must be given device_paths for the available version's devices.
+   *
+   * @generated from field: bool needs_device_paths = 7;
+   */
+  needsDevicePaths: boolean;
+
+  /**
+   * The current config does not validate against the available version's
+   * config schema; Update must be given a new config_json. Details in
+   * config_error.
+   *
+   * @generated from field: bool needs_config = 8;
+   */
+  needsConfig: boolean;
+
+  /**
+   * @generated from field: string config_error = 9;
+   */
+  configError: string;
+
+  /**
+   * The available version's config schema, to render a form for
+   * needs_config.
+   *
+   * @generated from field: string available_config_schema_json = 10;
+   */
+  availableConfigSchemaJson: string;
+
+  /**
+   * Why the update is blocked (state BLOCKED), e.g. a port another client
+   * holds.
+   *
+   * @generated from field: string blocked_reason = 11;
+   */
+  blockedReason: string;
+
+  /**
+   * The installed image has been revoked in the catalogue.
+   *
+   * @generated from field: bool installed_revoked = 12;
+   */
+  installedRevoked: boolean;
+
+  /**
+   * The installed client updates itself in the update window.
+   *
+   * @generated from field: bool auto_update = 13;
+   */
+  autoUpdate: boolean;
+
+  /**
+   * The version hidden by DismissUpdate, if any.
+   *
+   * @generated from field: string dismissed_version = 14;
+   */
+  dismissedVersion: string;
+
+  /**
+   * Set while state is UPDATING.
+   *
+   * @generated from field: woodhouse.api.v2.clients.UpdatePhase phase = 15;
+   */
+  phase: UpdatePhase;
+
+  /**
+   * @generated from field: string target_version = 16;
+   */
+  targetVersion: string;
+
+  /**
+   * Set while phase is PULLING.
+   *
+   * @generated from field: woodhouse.api.v2.clients.PullProgress pull = 17;
+   */
+  pull?: PullProgress | undefined;
+
+  /**
+   * The last failure: an update that could not be applied, or why the
+   * last one was rolled back. Cleared by the next update.
+   *
+   * @generated from field: string last_error = 18;
+   */
+  lastError: string;
+
+  /**
+   * The version that was rolled back, if any.
+   *
+   * @generated from field: string failed_version = 19;
+   */
+  failedVersion: string;
+
+  /**
+   * The version the client ran before its last update; empty if there is
+   * nothing to roll back to.
+   *
+   * @generated from field: string previous_version = 20;
+   */
+  previousVersion: string;
+
+  /**
+   * When the data snapshot of that version was taken; zero if there is
+   * none.
+   *
+   * @generated from field: sint64 snapshot_at_ms = 21;
+   */
+  snapshotAtMs: bigint;
+
+  /**
+   * Rollback is possible now.
+   *
+   * @generated from field: bool can_rollback = 22;
+   */
+  canRollback: boolean;
+
+  /**
+   * When the next update window opens (or, within one, now); zero if no
+   * update is scheduled.
+   *
+   * @generated from field: sint64 next_window_ms = 23;
+   */
+  nextWindowMs: bigint;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.ClientUpdate.
+ * Use `create(ClientUpdateSchema)` to create a new message.
+ */
+export const ClientUpdateSchema: GenMessage<ClientUpdate> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 28);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.UpdateRequest
+ */
+export type UpdateRequest = Message<"woodhouse.api.v2.clients.UpdateRequest"> & {
+  /**
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Empty means the newest offered version (ClientUpdate.available_version).
+   *
+   * @generated from field: string version = 2;
+   */
+  version: string;
+
+  /**
+   * Must be true if the update needs approval (see ClientUpdate), i.e. the
+   * caller confirms it showed the permission increase. Ignored otherwise.
+   *
+   * @generated from field: bool accept_permissions = 3;
+   */
+  acceptPermissions: boolean;
+
+  /**
+   * Host device paths for the new version's device permissions, in
+   * manifest order. Required if needs_device_paths; otherwise empty keeps
+   * the current ones.
+   *
+   * @generated from field: repeated string device_paths = 4;
+   */
+  devicePaths: string[];
+
+  /**
+   * An object matching the new version's config schema. Required if
+   * needs_config; otherwise empty keeps the current config.
+   *
+   * @generated from field: string config_json = 5;
+   */
+  configJson: string;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.UpdateRequest.
+ * Use `create(UpdateRequestSchema)` to create a new message.
+ */
+export const UpdateRequestSchema: GenMessage<UpdateRequest> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 29);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.UpdateResponse
+ */
+export type UpdateResponse = Message<"woodhouse.api.v2.clients.UpdateResponse"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.InstalledClient client = 1;
+   */
+  client?: InstalledClient | undefined;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.UpdateResponse.
+ * Use `create(UpdateResponseSchema)` to create a new message.
+ */
+export const UpdateResponseSchema: GenMessage<UpdateResponse> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 30);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.RollbackRequest
+ */
+export type RollbackRequest = Message<"woodhouse.api.v2.clients.RollbackRequest"> & {
+  /**
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.RollbackRequest.
+ * Use `create(RollbackRequestSchema)` to create a new message.
+ */
+export const RollbackRequestSchema: GenMessage<RollbackRequest> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 31);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.RollbackResponse
+ */
+export type RollbackResponse = Message<"woodhouse.api.v2.clients.RollbackResponse"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.InstalledClient client = 1;
+   */
+  client?: InstalledClient | undefined;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.RollbackResponse.
+ * Use `create(RollbackResponseSchema)` to create a new message.
+ */
+export const RollbackResponseSchema: GenMessage<RollbackResponse> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 32);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.SetAutoUpdateRequest
+ */
+export type SetAutoUpdateRequest = Message<"woodhouse.api.v2.clients.SetAutoUpdateRequest"> & {
+  /**
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * @generated from field: bool enabled = 2;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.SetAutoUpdateRequest.
+ * Use `create(SetAutoUpdateRequestSchema)` to create a new message.
+ */
+export const SetAutoUpdateRequestSchema: GenMessage<SetAutoUpdateRequest> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 33);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.SetAutoUpdateResponse
+ */
+export type SetAutoUpdateResponse = Message<"woodhouse.api.v2.clients.SetAutoUpdateResponse"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.InstalledClient client = 1;
+   */
+  client?: InstalledClient | undefined;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.SetAutoUpdateResponse.
+ * Use `create(SetAutoUpdateResponseSchema)` to create a new message.
+ */
+export const SetAutoUpdateResponseSchema: GenMessage<SetAutoUpdateResponse> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 34);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.DismissUpdateRequest
+ */
+export type DismissUpdateRequest = Message<"woodhouse.api.v2.clients.DismissUpdateRequest"> & {
+  /**
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * The version to hide, normally ClientUpdate.available_version. Empty
+   * means the one currently offered.
+   *
+   * @generated from field: string version = 2;
+   */
+  version: string;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.DismissUpdateRequest.
+ * Use `create(DismissUpdateRequestSchema)` to create a new message.
+ */
+export const DismissUpdateRequestSchema: GenMessage<DismissUpdateRequest> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 35);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.DismissUpdateResponse
+ */
+export type DismissUpdateResponse = Message<"woodhouse.api.v2.clients.DismissUpdateResponse"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.InstalledClient client = 1;
+   */
+  client?: InstalledClient | undefined;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.DismissUpdateResponse.
+ * Use `create(DismissUpdateResponseSchema)` to create a new message.
+ */
+export const DismissUpdateResponseSchema: GenMessage<DismissUpdateResponse> = /*@__PURE__*/
+  messageDesc(file_clients_install_service, 36);
 
 /**
  * @generated from message woodhouse.api.v2.clients.ContainerState
@@ -884,7 +1251,7 @@ export type ContainerState = Message<"woodhouse.api.v2.clients.ContainerState"> 
  * Use `create(ContainerStateSchema)` to create a new message.
  */
 export const ContainerStateSchema: GenMessage<ContainerState> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 28);
+  messageDesc(file_clients_install_service, 37);
 
 /**
  * @generated from message woodhouse.api.v2.clients.PullProgress
@@ -920,7 +1287,7 @@ export type PullProgress = Message<"woodhouse.api.v2.clients.PullProgress"> & {
  * Use `create(PullProgressSchema)` to create a new message.
  */
 export const PullProgressSchema: GenMessage<PullProgress> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 29);
+  messageDesc(file_clients_install_service, 38);
 
 /**
  * @generated from message woodhouse.api.v2.clients.StreamLogsRequest
@@ -954,7 +1321,7 @@ export type StreamLogsRequest = Message<"woodhouse.api.v2.clients.StreamLogsRequ
  * Use `create(StreamLogsRequestSchema)` to create a new message.
  */
 export const StreamLogsRequestSchema: GenMessage<StreamLogsRequest> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 30);
+  messageDesc(file_clients_install_service, 39);
 
 /**
  * @generated from message woodhouse.api.v2.clients.LogLine
@@ -985,7 +1352,7 @@ export type LogLine = Message<"woodhouse.api.v2.clients.LogLine"> & {
  * Use `create(LogLineSchema)` to create a new message.
  */
 export const LogLineSchema: GenMessage<LogLine> = /*@__PURE__*/
-  messageDesc(file_clients_install_service, 31);
+  messageDesc(file_clients_install_service, 40);
 
 /**
  * @generated from enum woodhouse.api.v2.clients.EngineKind
@@ -1076,6 +1443,137 @@ export const DataOnUninstallSchema: GenEnum<DataOnUninstall> = /*@__PURE__*/
   enumDesc(file_clients_install_service, 2);
 
 /**
+ * @generated from enum woodhouse.api.v2.clients.UpdateState
+ */
+export enum UpdateState {
+  /**
+   * @generated from enum value: UPDATE_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Nothing to offer: up to date, the newer versions are not compatible or
+   * revoked, or the offered version was dismissed.
+   *
+   * @generated from enum value: UPDATE_STATE_NONE = 1;
+   */
+  NONE = 1,
+
+  /**
+   * A newer version is available and needs no approval, but automatic
+   * updates are off for this client. Update applies it.
+   *
+   * @generated from enum value: UPDATE_STATE_AVAILABLE = 2;
+   */
+  AVAILABLE = 2,
+
+  /**
+   * A newer version needs no approval and will be applied in the update
+   * window (next_window_ms), or at once if the installed version is
+   * revoked.
+   *
+   * @generated from enum value: UPDATE_STATE_SCHEDULED = 3;
+   */
+  SCHEDULED = 3,
+
+  /**
+   * A newer version needs an admin to approve it; see approval_reasons.
+   * Update with accept_permissions applies it.
+   *
+   * @generated from enum value: UPDATE_STATE_NEEDS_APPROVAL = 4;
+   */
+  NEEDS_APPROVAL = 4,
+
+  /**
+   * A newer version exists but cannot be installed; see blocked_reason.
+   *
+   * @generated from enum value: UPDATE_STATE_BLOCKED = 5;
+   */
+  BLOCKED = 5,
+
+  /**
+   * An update or a rollback is in progress; see phase.
+   *
+   * @generated from enum value: UPDATE_STATE_UPDATING = 6;
+   */
+  UPDATING = 6,
+
+  /**
+   * The newest offered version failed its health check and the client was
+   * rolled back. It is not retried automatically; Update retries it.
+   *
+   * @generated from enum value: UPDATE_STATE_ROLLED_BACK = 7;
+   */
+  ROLLED_BACK = 7,
+
+  /**
+   * The last update or rollback failed in a way that needs attention; see
+   * last_error.
+   *
+   * @generated from enum value: UPDATE_STATE_FAILED = 8;
+   */
+  FAILED = 8,
+}
+
+/**
+ * Describes the enum woodhouse.api.v2.clients.UpdateState.
+ */
+export const UpdateStateSchema: GenEnum<UpdateState> = /*@__PURE__*/
+  enumDesc(file_clients_install_service, 3);
+
+/**
+ * @generated from enum woodhouse.api.v2.clients.UpdatePhase
+ */
+export enum UpdatePhase {
+  /**
+   * @generated from enum value: UPDATE_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The old container is still running.
+   *
+   * @generated from enum value: UPDATE_PHASE_PULLING = 1;
+   */
+  PULLING = 1,
+
+  /**
+   * @generated from enum value: UPDATE_PHASE_STOPPING = 2;
+   */
+  STOPPING = 2,
+
+  /**
+   * Copying /data aside.
+   *
+   * @generated from enum value: UPDATE_PHASE_SNAPSHOT = 3;
+   */
+  SNAPSHOT = 3,
+
+  /**
+   * Recreating on the new image.
+   *
+   * @generated from enum value: UPDATE_PHASE_STARTING = 4;
+   */
+  STARTING = 4,
+
+  /**
+   * @generated from enum value: UPDATE_PHASE_HEALTH_CHECK = 5;
+   */
+  HEALTH_CHECK = 5,
+
+  /**
+   * @generated from enum value: UPDATE_PHASE_ROLLING_BACK = 6;
+   */
+  ROLLING_BACK = 6,
+}
+
+/**
+ * Describes the enum woodhouse.api.v2.clients.UpdatePhase.
+ */
+export const UpdatePhaseSchema: GenEnum<UpdatePhase> = /*@__PURE__*/
+  enumDesc(file_clients_install_service, 4);
+
+/**
  * @generated from enum woodhouse.api.v2.clients.ContainerStatus
  */
 export enum ContainerStatus {
@@ -1126,7 +1624,7 @@ export enum ContainerStatus {
  * Describes the enum woodhouse.api.v2.clients.ContainerStatus.
  */
 export const ContainerStatusSchema: GenEnum<ContainerStatus> = /*@__PURE__*/
-  enumDesc(file_clients_install_service, 3);
+  enumDesc(file_clients_install_service, 5);
 
 /**
  * @generated from enum woodhouse.api.v2.clients.LogStream
@@ -1152,7 +1650,7 @@ export enum LogStream {
  * Describes the enum woodhouse.api.v2.clients.LogStream.
  */
 export const LogStreamSchema: GenEnum<LogStream> = /*@__PURE__*/
-  enumDesc(file_clients_install_service, 4);
+  enumDesc(file_clients_install_service, 6);
 
 /**
  * ClientInstallService installs official woodhouse clients (bridges and
@@ -1273,6 +1771,57 @@ export const ClientInstallService: GenService<{
     methodKind: "server_streaming";
     input: typeof WatchInstalledRequestSchema;
     output: typeof WatchInstalledResponseSchema;
+  },
+  /**
+   * Update an installed client in place to a newer catalogue version. The
+   * call returns once the update has been accepted and recorded; the work
+   * (pulling the image, snapshotting /data, recreating the container and
+   * the health check) carries on in core and is reported through
+   * InstalledClient.update, as Install reports a pull. The old container
+   * keeps running until the new image has been pulled. Updates that need
+   * approval are refused with FAILED_PRECONDITION unless accept_permissions
+   * is set.
+   *
+   * @generated from rpc woodhouse.api.v2.clients.ClientInstallService.Update
+   */
+  update: {
+    methodKind: "unary";
+    input: typeof UpdateRequestSchema;
+    output: typeof UpdateResponseSchema;
+  },
+  /**
+   * Roll an installed client back to the version it ran before its last
+   * update, restoring the config, granted permissions and the data
+   * snapshot taken at that update. State the client changed since the
+   * update is lost. Needs a previous version (InstalledClient.update
+   * can_rollback).
+   *
+   * @generated from rpc woodhouse.api.v2.clients.ClientInstallService.Rollback
+   */
+  rollback: {
+    methodKind: "unary";
+    input: typeof RollbackRequestSchema;
+    output: typeof RollbackResponseSchema;
+  },
+  /**
+   * Turn automatic updates of a client on or off.
+   *
+   * @generated from rpc woodhouse.api.v2.clients.ClientInstallService.SetAutoUpdate
+   */
+  setAutoUpdate: {
+    methodKind: "unary";
+    input: typeof SetAutoUpdateRequestSchema;
+    output: typeof SetAutoUpdateResponseSchema;
+  },
+  /**
+   * Hide an offered version. A newer version is offered again.
+   *
+   * @generated from rpc woodhouse.api.v2.clients.ClientInstallService.DismissUpdate
+   */
+  dismissUpdate: {
+    methodKind: "unary";
+    input: typeof DismissUpdateRequestSchema;
+    output: typeof DismissUpdateResponseSchema;
   },
   /**
    * Stream the log output of an installed client's container.
