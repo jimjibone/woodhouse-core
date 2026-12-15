@@ -918,7 +918,7 @@ func TestSnapshotAndRestoreAgainstEngine(t *testing.T) {
 		t.Fatalf("snapshot = %q", got)
 	}
 	os.Rename(h.m.snapshotPath(exampleID)+".new", h.m.snapshotPath(exampleID))
-	if len(h.eng.callsWith("copy-from")) != 1 || !strings.HasSuffix(h.eng.callsWith("copy-from")[0], " /data") {
+	if len(h.eng.callsWith("copy-from")) != 1 || !strings.HasSuffix(h.eng.callsWith("copy-from")[0], " /data/.") {
 		t.Errorf("calls = %v", h.eng.calls)
 	}
 
@@ -939,6 +939,9 @@ func TestSnapshotAndRestoreAgainstEngine(t *testing.T) {
 	}
 	if got := strings.Join(seq, " "); got != "remove remove volume-remove volume-create remove create copy-to remove" {
 		t.Errorf("calls = %s", got)
+	}
+	if to := h.eng.callsWith("copy-to"); len(to) != 1 || !strings.HasSuffix(to[0], " /data") {
+		t.Errorf("copy-to calls = %v, want one into /data", to)
 	}
 	if len(h.eng.callsWith("start")) != 0 {
 		t.Error("the restore container was started")

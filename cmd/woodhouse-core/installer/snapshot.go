@@ -135,7 +135,10 @@ func (m *Manager) takeSnapshot(ctx context.Context, eng engine.Engine, c *Instal
 		return err
 	}
 	defer cleanup()
-	rc, err := eng.CopyFrom(ctx, src, dataMount)
+	// "/data/." archives the directory's contents. Plain "/data" names the
+	// entries "data/..." on Docker but "/..." on rootless podman when /data is
+	// a volume, and the restore below needs one layout for both.
+	rc, err := eng.CopyFrom(ctx, src, dataMount+"/.")
 	if err != nil {
 		return fmt.Errorf("copy %s out: %w", dataMount, err)
 	}
@@ -213,8 +216,9 @@ func (m *Manager) restoreSnapshot(ctx context.Context, eng engine.Engine, c *Ins
 		return err
 	}
 	defer cleanup()
-	// The archive's entries are named "data/...".
-	if err := eng.CopyTo(ctx, id, "/", f); err != nil {
+	// The archive holds /data's contents. Extracting at "/" would not reach
+	// the volume on rootless podman; at /data it does on both engines.
+	if err := eng.CopyTo(ctx, id, dataMount, f); err != nil {
 		return fmt.Errorf("copy %s in: %w", dataMount, err)
 	}
 	return nil
