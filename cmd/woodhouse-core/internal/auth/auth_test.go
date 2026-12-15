@@ -195,6 +195,25 @@ func TestSystemServiceIsAdminOnlyUserMethod(t *testing.T) {
 	}
 }
 
+func TestEverySystemServiceMethodIsAdminOnly(t *testing.T) {
+	// The update RPCs start installs and reboots, and set when they run.
+	for _, rpc := range []string{
+		"GetSystemInfo", "GetUpdateReports", "GetWifiStatus", "ScanWifi", "JoinWifi", "SetSSH", "Reboot",
+		"FactoryReset", "SetRemoteSupport", "GetUpdateStatus", "CheckForUpdate", "InstallUpdate",
+		"SetUpdatePolicy", "GetUpdateWindow", "SetUpdateWindow",
+	} {
+		method := "/woodhouse.api.v2.clients.SystemService/" + rpc
+		if !IsUserMethod(method) || !RequiresAuth(method) {
+			t.Fatalf("%q must be an authenticated user method", method)
+		}
+		for role, want := range map[Role]bool{AdminRole: true, UserRole: false, NoAuthRole: false} {
+			if got := IsUserAuthorised(method, role); got != want {
+				t.Errorf("IsUserAuthorised(%q, %s) = %v, want %v", method, role, got, want)
+			}
+		}
+	}
+}
+
 func TestClientInstallServiceIsAdminOnlyUserMethod(t *testing.T) {
 	// Not a user method would mean any paired client (bridge) could install
 	// containers on the host with its own token.

@@ -65,9 +65,16 @@ type Options struct {
 	// Notifier raises admin notifications (an update needs approval, was
 	// applied or was rolled back). Nil means none are raised.
 	Notifier Notifier
-	// Location is the time zone of the update window. Nil means the host's
-	// local zone.
+	// Location is the time zone of the fixed window from Config.Updates,
+	// used when Window is nil. Nil means the host's local zone.
 	Location *time.Location
+	// Window is where the update window comes from, read whenever it is
+	// needed, so a change applies without a restart. Nil means the fixed
+	// window of Config.Updates.
+	Window func() config.UpdateWindow
+	// Hold reports whether the OS asks clients to wait (the woodhouse-os
+	// agent). Nil on a self-managed core: nothing is ever held.
+	Hold HoldSource
 }
 
 // Manager holds the desired state and reconciles containers to it.
@@ -135,6 +142,11 @@ type Manager struct {
 	snapshotDir string
 	notifier    Notifier
 	loc         *time.Location
+	windowFn    func() config.UpdateWindow
+	gate        gate
+	// osUntil is when the hold after an accepted OS install ends (guarded
+	// by mu); see BeginOSInstall.
+	osUntil time.Time
 	// running are the clients an update goroutine is driving; updPulls are
 	// the image pulls of updates, by client id. Both are guarded by mu.
 	running  map[string]bool
@@ -197,6 +209,8 @@ func New(opts Options) (*Manager, error) {
 		snapshotDir: filepath.Join(opts.ConfigDir, "client-snapshots"),
 		notifier:    opts.Notifier,
 		loc:         opts.Location,
+		windowFn:    opts.Window,
+		gate:        gate{src: opts.Hold, ttl: gateTTL},
 		running:     map[string]bool{},
 		updPulls:    map[string]*pull{},
 		freeSpace:   freeSpace,

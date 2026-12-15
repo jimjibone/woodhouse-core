@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"testing"
+	"time"
 
 	clientsapi "github.com/jimjibone/woodhouse-api/go/v2/clients"
 	localapi "github.com/jimjibone/woodhouse-api/go/v2/local"
@@ -37,7 +38,7 @@ func (f *fakeAgent) FactoryReset(ctx context.Context, req *clientsapi.FactoryRes
 	return &clientsapi.FactoryResetResponse{}, nil
 }
 
-func newAgentClient(t *testing.T, agent *fakeAgent) localapi.AgentServiceClient {
+func newAgentClient(t *testing.T, agent localapi.AgentServiceServer) localapi.AgentServiceClient {
 	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
@@ -84,7 +85,28 @@ func TestForwardsToAgent(t *testing.T) {
 
 func TestWithoutAgent(t *testing.T) {
 	s := New(nil)
-	if _, err := s.GetSystemInfo(context.Background(), &clientsapi.GetSystemInfoRequest{}); status.Code(err) != codes.Unavailable {
+	ctx := context.Background()
+	if _, err := s.GetSystemInfo(ctx, &clientsapi.GetSystemInfoRequest{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("expected Unavailable, got %v", err)
+	}
+	if _, err := s.GetUpdateStatus(ctx, &clientsapi.GetUpdateStatusRequest{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("GetUpdateStatus: expected Unavailable, got %v", err)
+	}
+	if _, err := s.CheckForUpdate(ctx, &clientsapi.CheckForUpdateRequest{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("CheckForUpdate: expected Unavailable, got %v", err)
+	}
+	if _, err := s.InstallUpdate(ctx, &clientsapi.InstallUpdateRequest{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("InstallUpdate: expected Unavailable, got %v", err)
+	}
+	if _, err := s.SetUpdatePolicy(ctx, &clientsapi.SetUpdatePolicyRequest{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("SetUpdatePolicy: expected Unavailable, got %v", err)
+	}
+	// Run has nothing to do.
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run did not return without an agent")
 	}
 }

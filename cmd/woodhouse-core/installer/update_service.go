@@ -114,6 +114,9 @@ func (s *Service) Update(ctx context.Context, req *clientsapi.UpdateRequest) (*c
 	if c.Update != nil {
 		return nil, updating(id)
 	}
+	if m.holding(ctx, true) {
+		return nil, errOSUpdating()
+	}
 	eng, info, err := m.requireEngine(ctx)
 	if err != nil {
 		return nil, err
@@ -195,6 +198,9 @@ func (s *Service) Rollback(ctx context.Context, req *clientsapi.RollbackRequest)
 	}
 	if c.Previous == nil || c.Previous.SnapshotAt.IsZero() {
 		return nil, status.Errorf(codes.FailedPrecondition, "client %q has no previous version with a data snapshot to roll back to", id)
+	}
+	if m.holding(ctx, true) {
+		return nil, errOSUpdating()
 	}
 	if _, _, err := m.requireEngine(ctx); err != nil {
 		return nil, err

@@ -590,6 +590,8 @@ type harness struct {
 	fail  int // Status served instead of the catalogue, if not zero.
 
 	updates func(*config.InstallerUpdatesConfig) // Adjusts the update config.
+	hold    HoldSource                           // Nil: no agent.
+	window  func() config.UpdateWindow           // Nil: the fixed window of the config.
 	notes   *fakeNotifier
 	serial  uint64
 	revoked []string // Revoked images, for publish.
@@ -620,6 +622,14 @@ func withInfo(info engine.Info) harnessOption { return func(h *harness) { h.info
 // withUpdates adjusts the update config before the manager is made.
 func withUpdates(f func(*config.InstallerUpdatesConfig)) harnessOption {
 	return func(h *harness) { h.updates = f }
+}
+
+// withHold gives the manager an OS agent to ask.
+func withHold(src HoldSource) harnessOption { return func(h *harness) { h.hold = src } }
+
+// withWindow gives the manager a live update window.
+func withWindow(f func() config.UpdateWindow) harnessOption {
+	return func(h *harness) { h.window = f }
 }
 
 func newHarness(t *testing.T, opts ...harnessOption) *harness {
@@ -698,7 +708,7 @@ func (h *harness) newManager() *Manager {
 			return h.eng, h.info, nil
 		},
 		Now:      func() time.Time { return *h.clock },
-		Notifier: h.notes, Location: time.UTC,
+		Notifier: h.notes, Location: time.UTC, Hold: h.hold, Window: h.window,
 	})
 	if err != nil {
 		h.t.Fatal(err)

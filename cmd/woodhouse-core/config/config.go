@@ -19,10 +19,13 @@ type CoreConfig struct {
 	// ShowInstanceName opts the admin interface into showing InstanceName in
 	// place of the Woodhouse product name. Off by default, so a single-server
 	// install just says "Woodhouse".
-	ShowInstanceName bool            `yaml:"show-instance-name"`
-	Server           ServerConfig    `yaml:"server"`
-	History          HistoryConfig   `yaml:"history"`
-	Installer        InstallerConfig `yaml:"installer"`
+	ShowInstanceName bool `yaml:"show-instance-name"`
+	// UpdateWindow is the daily window for automatic OS and client updates.
+	// Left out of the file while unset; see UpdateWindowConfig.
+	UpdateWindow UpdateWindowConfig `yaml:"update-window,omitempty"`
+	Server       ServerConfig       `yaml:"server"`
+	History      HistoryConfig      `yaml:"history"`
+	Installer    InstallerConfig    `yaml:"installer"`
 }
 
 type ServerConfig struct {
@@ -88,7 +91,8 @@ type InstallerUpdatesConfig struct {
 	// WindowStart and WindowEnd bound the nightly window, in the core
 	// host's local time, as "HH:MM". Updates that need no approval are
 	// applied inside it, one client at a time. A window that ends before
-	// it starts runs over midnight. Default 02:00 to 05:00.
+	// it starts runs over midnight. Default 02:00 to 05:00. Used only
+	// while the top-level update-window is not set.
 	WindowStart string `yaml:"window-start"`
 	WindowEnd   string `yaml:"window-end"`
 	// WindowAlwaysOpen keeps the window open at all hours. TEST ONLY: it
@@ -322,6 +326,13 @@ func (c *CoreConfig) Verify() error {
 			c.InstanceName = name
 			c.Changed = true
 		}
+	}
+	before := c.UpdateWindow
+	if err := c.UpdateWindow.Verify(); err != nil {
+		return err
+	}
+	if c.UpdateWindow != before {
+		c.Changed = true
 	}
 	if err := c.Server.Verify(); err != nil {
 		return err

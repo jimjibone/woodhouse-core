@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	_ "time/tzdata" // The update window's zones, on a host with no zoneinfo.
 
 	"github.com/improbable-eng/grpc-web/go/grpcweb"
 	"github.com/jimjibone/log"
@@ -380,6 +381,12 @@ func main() {
 						Tokens:  pairTokens,
 						Pairing: clients.NewLifecycle(clientManager, clientJwtManager, deviceManager),
 						Keys:    keys,
+						// Read each time it is needed, so a change to the
+						// window applies without a restart.
+						Window: func() config.UpdateWindow {
+							w, _ := config.EffectiveUpdateWindow()
+							return w
+						},
 						// Updates that need approval, were applied or were
 						// rolled back are notified to admins.
 						Notifier: installerNotifier{manager: notificationManager},
@@ -389,12 +396,16 @@ func main() {
 					// them for the user to apply by hand.
 					if agentClient != nil {
 						opts.Firewall = installer.AgentFirewall(agentClient)
+						// While the OS is being updated, so are no clients.
+						opts.Hold = installer.AgentHold(agentClient)
 					}
 					installerManager, err := installer.New(opts)
 					if err != nil {
 						log.Errorf("client installer is unavailable: %s", err)
 					} else {
 						defer installerManager.Close()
+						systemService.SetClientUpdates(installerManager)
+						systemService.OnWindowChange(installerManager.WindowChanged)
 						// Run serves the client sockets, so it starts once the
 						// services are registered.
 						startInstaller = func() { go installerManager.Run(ctx) }
@@ -438,6 +449,9 @@ func main() {
 			// reflection.Register(server)
 
 			startInstaller()
+			// Sends the update window to the agent, retrying in the
+			// background; it does not wait for it.
+			go systemService.Run(ctx)
 
 			// Run the gRPC server.
 			serverErr := make(chan error, 1)

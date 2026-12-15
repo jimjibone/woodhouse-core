@@ -77,7 +77,12 @@ type updateHarness struct {
 
 func newUpdateHarness(t *testing.T, tune ...func(*config.InstallerUpdatesConfig)) *updateHarness {
 	t.Helper()
-	h := newHarness(t, withUpdates(func(u *config.InstallerUpdatesConfig) {
+	return newUpdateHarnessWith(t, nil, tune...)
+}
+
+func newUpdateHarnessWith(t *testing.T, extra []harnessOption, tune ...func(*config.InstallerUpdatesConfig)) *updateHarness {
+	t.Helper()
+	h := newHarness(t, append(extra, withUpdates(func(u *config.InstallerUpdatesConfig) {
 		u.WindowAlwaysOpen = true
 		u.HealthConnectTimeout = 300 * time.Millisecond
 		u.HealthStableTime = 100 * time.Millisecond
@@ -85,7 +90,7 @@ func newUpdateHarness(t *testing.T, tune ...func(*config.InstallerUpdatesConfig)
 		for _, f := range tune {
 			f(u)
 		}
-	}))
+	}))...)
 	uh := &updateHarness{harness: h, crash: map[string]bool{}}
 	h.eng.onStart = func(c *fakeContainer) {
 		if c.state == "running" && !uh.crash[c.req.Image] {

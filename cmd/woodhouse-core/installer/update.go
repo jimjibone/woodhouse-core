@@ -81,35 +81,32 @@ func (u *UpdateOp) ownsContainer() bool {
 
 // --- The update window.
 
+// window is the update window now. It is read each time, so a change to it
+// applies at once.
+func (m *Manager) window() config.UpdateWindow {
+	if m.windowFn != nil {
+		return m.windowFn()
+	}
+	return config.UpdateWindow{StartMinute: m.upd.windowStart, EndMinute: m.upd.windowEnd, Location: m.loc}
+}
+
 // windowOpen reports whether t is inside the nightly window.
 func (m *Manager) windowOpen(t time.Time) bool {
-	if m.upd.alwaysOpen {
-		return true
-	}
-	s, e := m.upd.windowStart, m.upd.windowEnd
-	if s == e {
-		return true
-	}
-	local := t.In(m.loc)
-	mod := local.Hour()*60 + local.Minute()
-	if s < e {
-		return mod >= s && mod < e
-	}
-	return mod >= s || mod < e
+	return m.upd.alwaysOpen || m.window().Open(t)
 }
 
 // nextWindow is when the window is next open: t if it is open now.
 func (m *Manager) nextWindow(t time.Time) time.Time {
-	if m.windowOpen(t) {
+	if m.upd.alwaysOpen {
 		return t
 	}
-	local := t.In(m.loc)
-	start := time.Date(local.Year(), local.Month(), local.Day(), m.upd.windowStart/60, m.upd.windowStart%60, 0, 0, m.loc)
-	if !start.After(t) {
-		start = time.Date(local.Year(), local.Month(), local.Day()+1, m.upd.windowStart/60, m.upd.windowStart%60, 0, 0, m.loc)
-	}
-	return start
+	return m.window().NextOpen(t)
 }
+
+// WindowChanged tells the manager that the update window was changed, so
+// watchers get the next window of each update again. The scheduler reads the
+// window on its next tick.
+func (m *Manager) WindowChanged() { m.changed() }
 
 // --- Deciding what to offer.
 
@@ -368,11 +365,20 @@ func (m *Manager) schedulerTick(ctx context.Context) {
 	}
 	open := m.windowOpen(m.now())
 	snap := m.cat.Snapshot()
+	asked, held := false, false
 	for _, id := range ids {
 		c := want[id]
 		ev := m.evaluate(c, snap)
 		if !ev.auto || !(open || ev.revoked) {
 			continue
+		}
+		// The OS goes first. It is asked only when there is something to
+		// start, and once per tick, whether or not the version is revoked.
+		if !asked {
+			asked, held = true, m.holding(ctx, false)
+		}
+		if held {
+			return
 		}
 		if m.startAuto(ctx, c, ev) {
 			return
@@ -420,11 +426,22 @@ func targetFor(v *wcat.ClientVersion, info engine.Info, configJSON string, devic
 // modify changes an installed client and saves the state, without counting
 // as an update of the client. It returns the changed copy, or NotFound.
 func (m *Manager) modify(id string, change func(*InstalledState)) (*InstalledState, error) {
+	return m.modifyIf(id, nil, change)
+}
+
+// modifyIf is modify, but first calls check under the same lock, and makes no
+// change if it returns an error.
+func (m *Manager) modifyIf(id string, check func(*InstalledState) error, change func(*InstalledState)) (*InstalledState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.state.Clients[id]
 	if !ok {
 		return nil, notInstalled(id)
+	}
+	if check != nil {
+		if err := check(c); err != nil {
+			return nil, err
+		}
 	}
 	before := c.clone()
 	change(c)
@@ -438,18 +455,14 @@ func (m *Manager) modify(id string, change func(*InstalledState)) (*InstalledSta
 // beginUpdate records an update and starts driving it. It does not wait for
 // the reconcile that may be running: the pull does not touch the container.
 func (m *Manager) beginUpdate(id string, target UpdateTarget, auto, noSnapshot bool) error {
-	m.mu.Lock()
-	cur, ok := m.state.Clients[id]
-	if !ok {
-		m.mu.Unlock()
-		return notInstalled(id)
-	}
-	if cur.Update != nil {
-		m.mu.Unlock()
-		return status.Errorf(codes.FailedPrecondition, "client %q is already being updated", id)
-	}
-	m.mu.Unlock()
-	if _, err := m.modify(id, func(c *InstalledState) {
+	if _, err := m.modifyIf(id, func(c *InstalledState) error {
+		if c.Update != nil {
+			return status.Errorf(codes.FailedPrecondition, "client %q is already being updated", id)
+		}
+		// Checked with the update recorded in one step, so it cannot
+		// slip in after an OS install was accepted; see BeginOSInstall.
+		return m.osInstallHoldLocked()
+	}, func(c *InstalledState) {
 		c.Update = &UpdateOp{Kind: opUpdate, Step: stepPull, Target: target, Auto: auto, NoSnapshot: noSnapshot, StartedAt: m.now()}
 		c.LastUpdateError = ""
 		c.Attempt = nil
@@ -466,7 +479,15 @@ func (m *Manager) beginUpdate(id string, target UpdateTarget, auto, noSnapshot b
 // down.
 func (m *Manager) beginRollback(id string, automatic bool, reason string) error {
 	m.reconcileMu.Lock()
-	_, err := m.modify(id, func(c *InstalledState) {
+	_, err := m.modifyIf(id, func(c *InstalledState) error {
+		if c.Update != nil {
+			return updating(id)
+		}
+		if automatic {
+			return nil
+		}
+		return m.osInstallHoldLocked()
+	}, func(c *InstalledState) {
 		c.Update = &UpdateOp{
 			Kind: opRollback, Step: stepRestore, Automatic: automatic, Reason: reason, StartedAt: m.now(),
 			Target: UpdateTarget{Version: c.Version, Image: c.Image},
@@ -864,32 +885,62 @@ func (m *Manager) stepHealth(ctx context.Context, c *InstalledState) error {
 // waitHealthy is the health check: the client connects to core within the
 // connect timeout, then stays connected for the stable time, and its
 // container does not restart.
+//
+// While the OS holds clients (it is being updated, and with it the machine
+// may stop or reboot) the check waits: its clock does not run, and a
+// disconnect or a container that stopped or restarted does not fail it.
+// When the hold ends the check starts afresh, with the full connect timeout
+// and stable time. A hold freezes one check for at most maxHealthHold in
+// total.
 func (m *Manager) waitHealthy(ctx context.Context, c *InstalledState) error {
 	eng, _, err := m.requireEngine(ctx)
 	if err != nil {
 		return err
 	}
-	start := time.Now()
-	var connectedAt time.Time
-	baseline := -1
+	var (
+		start       = time.Now()
+		connectedAt time.Time
+		baseline    = -1
+		frozen      time.Duration // Total time spent held.
+		heldSince   time.Time
+		ignoreHold  bool
+	)
 	ticker := time.NewTicker(m.upd.pollInterval)
 	defer ticker.Stop()
 	for {
-		if err := m.checkContainer(ctx, eng, c, &baseline); err != nil {
-			return err
-		}
-		online := m.pairing.IsOnline(c.WoodhouseClientID)
 		now := time.Now()
-		switch {
-		case connectedAt.IsZero() && online:
-			connectedAt = now
-		case connectedAt.IsZero() && now.Sub(start) >= m.upd.connectTimeout:
-			return fmt.Errorf("the client did not connect to core within %s", m.upd.connectTimeout)
-		case !connectedAt.IsZero() && !online:
-			return errors.New("the client disconnected from core again")
+		if !ignoreHold && m.holding(ctx, false) {
+			if heldSince.IsZero() {
+				heldSince = now
+				log.Infof("installer: %s: the health check waits while the operating system is updated", c.ClientID)
+			}
+			if frozen+now.Sub(heldSince) > maxHealthHold {
+				log.Warnf("installer: %s: the operating system has held clients for over %s; the health check goes on", c.ClientID, maxHealthHold)
+				ignoreHold = true
+			}
+		} else if !heldSince.IsZero() {
+			frozen += now.Sub(heldSince)
+			heldSince = time.Time{}
+			// Starts afresh.
+			start, connectedAt, baseline = now, time.Time{}, -1
+			log.Infof("installer: %s: the health check goes on", c.ClientID)
 		}
-		if !connectedAt.IsZero() && now.Sub(connectedAt) >= m.upd.stableTime {
-			return nil
+		if heldSince.IsZero() {
+			if err := m.checkContainer(ctx, eng, c, &baseline); err != nil {
+				return err
+			}
+			online := m.pairing.IsOnline(c.WoodhouseClientID)
+			switch {
+			case connectedAt.IsZero() && online:
+				connectedAt = now
+			case connectedAt.IsZero() && now.Sub(start) >= m.upd.connectTimeout:
+				return fmt.Errorf("the client did not connect to core within %s", m.upd.connectTimeout)
+			case !connectedAt.IsZero() && !online:
+				return errors.New("the client disconnected from core again")
+			}
+			if !connectedAt.IsZero() && now.Sub(connectedAt) >= m.upd.stableTime {
+				return nil
+			}
 		}
 		select {
 		case <-ctx.Done():

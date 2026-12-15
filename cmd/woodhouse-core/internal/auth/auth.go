@@ -101,6 +101,12 @@ var roleMap = map[string][]Role{
 	"/woodhouse.api.v2.clients.SystemService/Reboot":           {AdminRole},
 	"/woodhouse.api.v2.clients.SystemService/FactoryReset":     {AdminRole},
 	"/woodhouse.api.v2.clients.SystemService/SetRemoteSupport": {AdminRole},
+	"/woodhouse.api.v2.clients.SystemService/GetUpdateStatus":  {AdminRole},
+	"/woodhouse.api.v2.clients.SystemService/CheckForUpdate":   {AdminRole},
+	"/woodhouse.api.v2.clients.SystemService/InstallUpdate":    {AdminRole},
+	"/woodhouse.api.v2.clients.SystemService/SetUpdatePolicy":  {AdminRole},
+	"/woodhouse.api.v2.clients.SystemService/GetUpdateWindow":  {AdminRole},
+	"/woodhouse.api.v2.clients.SystemService/SetUpdateWindow":  {AdminRole},
 
 	// Client installer: admins only. It runs containers on the host.
 	"/woodhouse.api.v2.clients.ClientInstallService/GetEngineStatus": {AdminRole},

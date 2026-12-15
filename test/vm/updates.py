@@ -220,6 +220,31 @@ def run_engine(engine):
             assert not u.get("previousVersion") and not u.get("canRollback"), u
         assert upd(engine, AUTO).get("autoUpdate") is True, upd(engine, AUTO)
 
+    # ---- The update window is core's own (there is no OS agent here) ----
+    with subtest(f"{engine}: the update window is set and read back by core"):
+        def window():
+            return json.loads(as_wh(f"whctl -p {engine} call SystemService/GetUpdateWindow"))
+
+        w = window()
+        assert not w.get("configured"), w
+        assert int(w["window"].get("startMinute", 0)) == 120 and int(w["window"]["endMinute"]) == 300, w
+        # Over midnight, in a zone with daylight saving.
+        req = shlex.quote(json.dumps({"window": {"start_minute": 1320, "end_minute": 90, "time_zone": "Europe/London"}}))
+        as_wh(f"whctl -p {engine} call SystemService/SetUpdateWindow {req}")
+        w = window()
+        assert w.get("configured") is True, w
+        assert int(w["window"]["startMinute"]) == 1320 and int(w["window"]["endMinute"]) == 90, w
+        assert w["window"]["timeZone"] == "Europe/London", w
+        assert int(w["nextOpenMs"]) > 0, w
+        # Too short is refused and changes nothing.
+        bad = shlex.quote(json.dumps({"window": {"start_minute": 60, "end_minute": 90}}))
+        status, out, err = as_wh_status(f"whctl -p {engine} call SystemService/SetUpdateWindow {bad}")
+        assert status != 0 and "60 minutes" in err, (status, out, err)
+        assert int(window()["window"]["startMinute"]) == 1320
+        # No agent: the rest of the service is unavailable.
+        status, out, err = as_wh_status(f"whctl -p {engine} call SystemService/GetUpdateStatus")
+        assert status != 0, out
+
     # ---- 1. auto update, nothing new asked for ----
     with subtest(f"{engine}: auto update without growth"):
         before = running_id(engine, AUTO)
