@@ -222,7 +222,9 @@
 			<TriangleAlertIcon />
 			<Alert.Title>
 				{ustate === UpdateState.ROLLED_BACK
-					? `Version ${u?.failedVersion || u?.availableVersion} failed and was rolled back`
+					? u?.lastError
+						? `Version ${u?.failedVersion || u?.availableVersion} failed and was rolled back`
+						: `Version ${u?.failedVersion || u?.availableVersion} was rolled back by an admin`
 					: 'The last update did not complete'}
 			</Alert.Title>
 			<Alert.Description>
