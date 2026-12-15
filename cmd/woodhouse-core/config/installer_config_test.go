@@ -135,3 +135,50 @@ func TestInstallerRuntimeDir(t *testing.T) {
 		t.Errorf("default runtime dir = %q", defaultConfig.Installer.RuntimeDir)
 	}
 }
+
+func TestInstallerUpdatesConfig(t *testing.T) {
+	var i InstallerConfig
+	if err := i.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	u := i.Updates
+	if u.WindowStart != "02:00" || u.WindowEnd != "05:00" || u.WindowAlwaysOpen ||
+		u.HealthConnectTimeout != 60*time.Second || u.HealthStableTime != 3*time.Minute ||
+		u.SnapshotLimitBytes() != 512<<20 || u.CheckInterval != time.Minute || u.HealthPollInterval != time.Second {
+		t.Errorf("defaults = %+v", u)
+	}
+	if i := defaultConfig.Installer.Updates; i.SnapshotLimitBytes() != 512<<20 {
+		t.Errorf("defaultConfig = %+v", i)
+	}
+
+	path := filepath.Join(t.TempDir(), "woodhouse.yaml")
+	yaml := "installer:\n  updates:\n    window-start: \"23:30\"\n    window-end: \"01:15\"\n    window-always-open: true\n    health-connect-timeout: 2s\n    health-stable-time: 5s\n    snapshot-limit: 1MiB\n"
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := defaultConfig
+	if err := yamlfile.LoadFile(&cfg, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Installer.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	u = cfg.Installer.Updates
+	if u.WindowStart != "23:30" || u.WindowEnd != "01:15" || !u.WindowAlwaysOpen || u.HealthConnectTimeout != 2*time.Second ||
+		u.HealthStableTime != 5*time.Second || u.SnapshotLimitBytes() != 1<<20 {
+		t.Errorf("loaded = %+v", u)
+	}
+
+	for name, mutate := range map[string]func(*InstallerUpdatesConfig){
+		"window":   func(u *InstallerUpdatesConfig) { u.WindowStart = "25:00" },
+		"end":      func(u *InstallerUpdatesConfig) { u.WindowEnd = "soon" },
+		"health":   func(u *InstallerUpdatesConfig) { u.HealthStableTime = -time.Second },
+		"snapshot": func(u *InstallerUpdatesConfig) { u.SnapshotLimit = "lots" },
+	} {
+		var i InstallerConfig
+		mutate(&i.Updates)
+		if err := i.Verify(); err == nil {
+			t.Errorf("%s: Verify accepted it", name)
+		}
+	}
+}

@@ -77,7 +77,46 @@ type InstallerConfig struct {
 	// $XDG_RUNTIME_DIR/woodhouse, else $RUNTIME_DIRECTORY, else the
 	// installer directory's "run".
 	RuntimeDir string `yaml:"runtime-dir"`
+	// Updates configures in-place client updates.
+	Updates InstallerUpdatesConfig `yaml:"updates"`
 }
+
+// InstallerUpdatesConfig configures automatic client updates. The defaults
+// are right for a real install; the window override and the health durations
+// exist for tests and are not meant for admins.
+type InstallerUpdatesConfig struct {
+	// WindowStart and WindowEnd bound the nightly window, in the core
+	// host's local time, as "HH:MM". Updates that need no approval are
+	// applied inside it, one client at a time. A window that ends before
+	// it starts runs over midnight. Default 02:00 to 05:00.
+	WindowStart string `yaml:"window-start"`
+	WindowEnd   string `yaml:"window-end"`
+	// WindowAlwaysOpen keeps the window open at all hours. TEST ONLY: it
+	// makes automatic updates apply as soon as they are scheduled.
+	WindowAlwaysOpen bool `yaml:"window-always-open"`
+	// CheckInterval is how often the scheduler looks for an update to
+	// apply. Default 1m.
+	CheckInterval time.Duration `yaml:"check-interval"`
+	// HealthConnectTimeout is how long an updated client has to connect to
+	// core, from the start of the health check. Default 60s. TEST ONLY
+	// to shorten.
+	HealthConnectTimeout time.Duration `yaml:"health-connect-timeout"`
+	// HealthStableTime is how long it must then stay connected, without its
+	// container restarting. Default 3m. TEST ONLY to shorten.
+	HealthStableTime time.Duration `yaml:"health-stable-time"`
+	// HealthPollInterval is how often the health check looks. Default 1s.
+	HealthPollInterval time.Duration `yaml:"health-poll-interval"`
+	// SnapshotLimit is the most /data an update snapshots: a byte count or
+	// a size such as "512MiB". A client with more needs approval to
+	// update, without a snapshot. Default 512MiB.
+	SnapshotLimit string `yaml:"snapshot-limit"`
+}
+
+const (
+	DefaultUpdateWindowStart   = "02:00"
+	DefaultUpdateWindowEnd     = "05:00"
+	DefaultUpdateSnapshotLimit = "512MiB"
+)
 
 const (
 	// DefaultInstallerChannel is "beta" because no other channel exists
@@ -99,6 +138,15 @@ var defaultConfig = CoreConfig{
 		ReconcileInterval: time.Minute,
 		MemoryLimit:       DefaultInstallerMemoryLimit,
 		PidsLimit:         DefaultInstallerPidsLimit,
+		Updates: InstallerUpdatesConfig{
+			WindowStart:          DefaultUpdateWindowStart,
+			WindowEnd:            DefaultUpdateWindowEnd,
+			CheckInterval:        time.Minute,
+			HealthConnectTimeout: 60 * time.Second,
+			HealthStableTime:     3 * time.Minute,
+			HealthPollInterval:   time.Second,
+			SnapshotLimit:        DefaultUpdateSnapshotLimit,
+		},
 	},
 	Server: ServerConfig{
 		ApiAddr: "localhost:4000",
@@ -337,7 +385,68 @@ func (c *InstallerConfig) Verify() error {
 	if c.PidsLimit < 0 {
 		return fmt.Errorf("installer.pids-limit must not be negative")
 	}
+	return c.Updates.Verify()
+}
+
+// Verify fills in defaults for unset fields and returns an error if the
+// config is not valid.
+func (c *InstallerUpdatesConfig) Verify() error {
+	if c.WindowStart == "" {
+		c.WindowStart = DefaultUpdateWindowStart
+	}
+	if c.WindowEnd == "" {
+		c.WindowEnd = DefaultUpdateWindowEnd
+	}
+	for name, v := range map[string]string{"window-start": c.WindowStart, "window-end": c.WindowEnd} {
+		if _, err := ParseClockTime(v); err != nil {
+			return fmt.Errorf("installer.updates.%s: %w", name, err)
+		}
+	}
+	for name, d := range map[string]*time.Duration{
+		"check-interval":         &c.CheckInterval,
+		"health-connect-timeout": &c.HealthConnectTimeout,
+		"health-stable-time":     &c.HealthStableTime,
+		"health-poll-interval":   &c.HealthPollInterval,
+	} {
+		if *d < 0 {
+			return fmt.Errorf("installer.updates.%s must not be negative", name)
+		}
+	}
+	if c.CheckInterval == 0 {
+		c.CheckInterval = time.Minute
+	}
+	if c.HealthConnectTimeout == 0 {
+		c.HealthConnectTimeout = 60 * time.Second
+	}
+	if c.HealthStableTime == 0 {
+		c.HealthStableTime = 3 * time.Minute
+	}
+	if c.HealthPollInterval == 0 {
+		c.HealthPollInterval = time.Second
+	}
+	if c.SnapshotLimit == "" {
+		c.SnapshotLimit = DefaultUpdateSnapshotLimit
+	}
+	if _, err := ParseByteSize(c.SnapshotLimit); err != nil {
+		return fmt.Errorf("installer.updates.snapshot-limit: %w", err)
+	}
 	return nil
+}
+
+// SnapshotLimitBytes returns the snapshot limit in bytes, or 0 if it does
+// not parse (Verify rejects that).
+func (c InstallerUpdatesConfig) SnapshotLimitBytes() int64 {
+	n, _ := ParseByteSize(c.SnapshotLimit)
+	return n
+}
+
+// ParseClockTime parses "HH:MM" into minutes after midnight.
+func ParseClockTime(s string) (int, error) {
+	t, err := time.Parse("15:04", strings.TrimSpace(s))
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a time such as 02:00", s)
+	}
+	return t.Hour()*60 + t.Minute(), nil
 }
 
 // MemoryBytes returns the memory limit in bytes, or 0 if it does not parse
