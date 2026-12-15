@@ -6,17 +6,18 @@
 // SSH, reboot and factory reset. Served by woodhouse-core to admins and
 // forwarded to the device agent (local.AgentService), which does the work.
 // On a woodhouse-core that is not running on woodhouse-os every call fails
-// with UNAVAILABLE.
+// with UNAVAILABLE, except GetUpdateWindow and SetUpdateWindow, which core
+// answers itself.
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file clients/system_service.proto.
  */
 export const file_clients_system_service: GenFile = /*@__PURE__*/
-  fileDesc("ChxjbGllbnRzL3N5c3RlbV9zZXJ2aWNlLnByb3RvEhh3b29kaG91c2UuYXBpLnYyLmNsaWVudHMiFgoUR2V0U3lzdGVtSW5mb1JlcXVlc3QiggIKFUdldFN5c3RlbUluZm9SZXNwb25zZRISCgpvc192ZXJzaW9uGAEgASgJEg0KBWJvYXJkGAIgASgJEhAKCGhvc3RuYW1lGAMgASgJEhEKCWRldmljZV9pZBgEIAEoCRIWCg51cHRpbWVfc2Vjb25kcxgFIAEoBBIzCgVzbG90cxgGIAMoCzIkLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TeXN0ZW1TbG90EhMKC3NzaF9lbmFibGVkGAcgASgIEj8KDnJlbW90ZV9zdXBwb3J0GAggASgLMicud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlbW90ZVN1cHBvcnQiVQoNUmVtb3RlU3VwcG9ydBIPCgdlbmFibGVkGAEgASgIEg4KBm9ubGluZRgCIAEoCBIQCghob3N0bmFtZRgDIAEoCRIRCglhZGRyZXNzZXMYBCADKAkiWwoKU3lzdGVtU2xvdBIMCgRuYW1lGAEgASgJEg0KBXN0YXRlGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSDgoGYm9vdGVkGAQgASgIEg8KB3ByaW1hcnkYBSABKAgiGQoXR2V0VXBkYXRlUmVwb3J0c1JlcXVlc3QiUwoYR2V0VXBkYXRlUmVwb3J0c1Jlc3BvbnNlEjcKB3JlcG9ydHMYASADKAsyJi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuVXBkYXRlUmVwb3J0InMKDFVwZGF0ZVJlcG9ydBIMCgR0aW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSGAoQcHJldmlvdXNfdmVyc2lvbhgDIAEoCRINCgVzdGFnZRgEIAEoCRIOCgZyZWFzb24YBSABKAkSCwoDbG9nGAYgAygJIhYKFEdldFdpZmlTdGF0dXNSZXF1ZXN0IqYBChVHZXRXaWZpU3RhdHVzUmVzcG9uc2USEQoJY29ubmVjdGVkGAEgASgIEgwKBHNzaWQYAiABKAkSEQoJYWRkcmVzc2VzGAMgAygJEhoKEmV0aGVybmV0X2Nvbm5lY3RlZBgEIAEoCBI9CglsYXN0X2pvaW4YBSABKAsyKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3lzdGVtSm9pblJlc3VsdCJBChBTeXN0ZW1Kb2luUmVzdWx0Eg4KBnJlc3VsdBgBIAEoCRIMCgRzc2lkGAIgASgJEg8KB21lc3NhZ2UYAyABKAkiFwoVU3lzdGVtU2NhbldpZmlSZXF1ZXN0IlcKFlN5c3RlbVNjYW5XaWZpUmVzcG9uc2USPQoIbmV0d29ya3MYASADKAsyKy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3lzdGVtV2lmaU5ldHdvcmsiWgoRU3lzdGVtV2lmaU5ldHdvcmsSDAoEc3NpZBgBIAEoCRIOCgZzaWduYWwYAiABKA0SEAoIc2VjdXJpdHkYAyABKAkSFQoNZnJlcXVlbmN5X21oehgEIAEoDSJYChVTeXN0ZW1Kb2luV2lmaVJlcXVlc3QSDAoEc3NpZBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCRIOCgZoaWRkZW4YAyABKAgSDwoHY291bnRyeRgEIAEoCSIYChZTeXN0ZW1Kb2luV2lmaVJlc3BvbnNlIjkKDVNldFNTSFJlcXVlc3QSDwoHZW5hYmxlZBgBIAEoCBIXCg9hdXRob3JpemVkX2tleXMYAiADKAkiEAoOU2V0U1NIUmVzcG9uc2UiDwoNUmVib290UmVxdWVzdCIQCg5SZWJvb3RSZXNwb25zZSJcChJDbGllbnRGaXJld2FsbFJ1bGUSEQoJY2xpZW50X2lkGAEgASgJEhAKCHByb3RvY29sGAIgASgJEgwKBHBvcnQYAyABKA0SEwoLZGVzY3JpcHRpb24YBCABKAkiXAodU2V0Q2xpZW50RmlyZXdhbGxSdWxlc1JlcXVlc3QSOwoFcnVsZXMYASADKAsyLC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2xpZW50RmlyZXdhbGxSdWxlImAKHlNldENsaWVudEZpcmV3YWxsUnVsZXNSZXNwb25zZRI+CgdyZWZ1c2VkGAEgAygLMi0ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlZnVzZWRGaXJld2FsbFJ1bGUiYQoTUmVmdXNlZEZpcmV3YWxsUnVsZRI6CgRydWxlGAEgASgLMiwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNsaWVudEZpcmV3YWxsUnVsZRIOCgZyZWFzb24YAiABKAkiJgoTRmFjdG9yeVJlc2V0UmVxdWVzdBIPCgdjb25maXJtGAEgASgIIhYKFEZhY3RvcnlSZXNldFJlc3BvbnNlIjwKF1NldFJlbW90ZVN1cHBvcnRSZXF1ZXN0Eg8KB2VuYWJsZWQYASABKAgSEAoIYXV0aF9rZXkYAiABKAkiGgoYU2V0UmVtb3RlU3VwcG9ydFJlc3BvbnNlMoIICg1TeXN0ZW1TZXJ2aWNlEnIKDUdldFN5c3RlbUluZm8SLi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0U3lzdGVtSW5mb1JlcXVlc3QaLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0U3lzdGVtSW5mb1Jlc3BvbnNlIgASewoQR2V0VXBkYXRlUmVwb3J0cxIxLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRVcGRhdGVSZXBvcnRzUmVxdWVzdBoyLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRVcGRhdGVSZXBvcnRzUmVzcG9uc2UiABJyCg1HZXRXaWZpU3RhdHVzEi4ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldFdpZmlTdGF0dXNSZXF1ZXN0Gi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldFdpZmlTdGF0dXNSZXNwb25zZSIAEm8KCFNjYW5XaWZpEi8ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN5c3RlbVNjYW5XaWZpUmVxdWVzdBowLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TeXN0ZW1TY2FuV2lmaVJlc3BvbnNlIgASbwoISm9pbldpZmkSLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3lzdGVtSm9pbldpZmlSZXF1ZXN0GjAud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN5c3RlbUpvaW5XaWZpUmVzcG9uc2UiABJdCgZTZXRTU0gSJy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU2V0U1NIUmVxdWVzdBooLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TZXRTU0hSZXNwb25zZSIAEl0KBlJlYm9vdBInLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5SZWJvb3RSZXF1ZXN0Gigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlYm9vdFJlc3BvbnNlIgASbwoMRmFjdG9yeVJlc2V0Ei0ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkZhY3RvcnlSZXNldFJlcXVlc3QaLi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuRmFjdG9yeVJlc2V0UmVzcG9uc2UiABJ7ChBTZXRSZW1vdGVTdXBwb3J0EjEud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlNldFJlbW90ZVN1cHBvcnRSZXF1ZXN0GjIud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlNldFJlbW90ZVN1cHBvcnRSZXNwb25zZSIAQj1aO2dpdGh1Yi5jb20vamltamlib25lL3dvb2Rob3VzZS1hcGkvZ28vdjIvY2xpZW50cztjbGllbnRzYXBpYgZwcm90bzM");
+  fileDesc("ChxjbGllbnRzL3N5c3RlbV9zZXJ2aWNlLnByb3RvEhh3b29kaG91c2UuYXBpLnYyLmNsaWVudHMiFgoUR2V0U3lzdGVtSW5mb1JlcXVlc3QiggIKFUdldFN5c3RlbUluZm9SZXNwb25zZRISCgpvc192ZXJzaW9uGAEgASgJEg0KBWJvYXJkGAIgASgJEhAKCGhvc3RuYW1lGAMgASgJEhEKCWRldmljZV9pZBgEIAEoCRIWCg51cHRpbWVfc2Vjb25kcxgFIAEoBBIzCgVzbG90cxgGIAMoCzIkLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TeXN0ZW1TbG90EhMKC3NzaF9lbmFibGVkGAcgASgIEj8KDnJlbW90ZV9zdXBwb3J0GAggASgLMicud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlbW90ZVN1cHBvcnQiVQoNUmVtb3RlU3VwcG9ydBIPCgdlbmFibGVkGAEgASgIEg4KBm9ubGluZRgCIAEoCBIQCghob3N0bmFtZRgDIAEoCRIRCglhZGRyZXNzZXMYBCADKAkiWwoKU3lzdGVtU2xvdBIMCgRuYW1lGAEgASgJEg0KBXN0YXRlGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSDgoGYm9vdGVkGAQgASgIEg8KB3ByaW1hcnkYBSABKAgiGQoXR2V0VXBkYXRlUmVwb3J0c1JlcXVlc3QiUwoYR2V0VXBkYXRlUmVwb3J0c1Jlc3BvbnNlEjcKB3JlcG9ydHMYASADKAsyJi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuVXBkYXRlUmVwb3J0InMKDFVwZGF0ZVJlcG9ydBIMCgR0aW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSGAoQcHJldmlvdXNfdmVyc2lvbhgDIAEoCRINCgVzdGFnZRgEIAEoCRIOCgZyZWFzb24YBSABKAkSCwoDbG9nGAYgAygJIhYKFEdldFdpZmlTdGF0dXNSZXF1ZXN0IqYBChVHZXRXaWZpU3RhdHVzUmVzcG9uc2USEQoJY29ubmVjdGVkGAEgASgIEgwKBHNzaWQYAiABKAkSEQoJYWRkcmVzc2VzGAMgAygJEhoKEmV0aGVybmV0X2Nvbm5lY3RlZBgEIAEoCBI9CglsYXN0X2pvaW4YBSABKAsyKi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3lzdGVtSm9pblJlc3VsdCJBChBTeXN0ZW1Kb2luUmVzdWx0Eg4KBnJlc3VsdBgBIAEoCRIMCgRzc2lkGAIgASgJEg8KB21lc3NhZ2UYAyABKAkiFwoVU3lzdGVtU2NhbldpZmlSZXF1ZXN0IlcKFlN5c3RlbVNjYW5XaWZpUmVzcG9uc2USPQoIbmV0d29ya3MYASADKAsyKy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3lzdGVtV2lmaU5ldHdvcmsiWgoRU3lzdGVtV2lmaU5ldHdvcmsSDAoEc3NpZBgBIAEoCRIOCgZzaWduYWwYAiABKA0SEAoIc2VjdXJpdHkYAyABKAkSFQoNZnJlcXVlbmN5X21oehgEIAEoDSJYChVTeXN0ZW1Kb2luV2lmaVJlcXVlc3QSDAoEc3NpZBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCRIOCgZoaWRkZW4YAyABKAgSDwoHY291bnRyeRgEIAEoCSIYChZTeXN0ZW1Kb2luV2lmaVJlc3BvbnNlIjkKDVNldFNTSFJlcXVlc3QSDwoHZW5hYmxlZBgBIAEoCBIXCg9hdXRob3JpemVkX2tleXMYAiADKAkiEAoOU2V0U1NIUmVzcG9uc2UiDwoNUmVib290UmVxdWVzdCIQCg5SZWJvb3RSZXNwb25zZSJcChJDbGllbnRGaXJld2FsbFJ1bGUSEQoJY2xpZW50X2lkGAEgASgJEhAKCHByb3RvY29sGAIgASgJEgwKBHBvcnQYAyABKA0SEwoLZGVzY3JpcHRpb24YBCABKAkiXAodU2V0Q2xpZW50RmlyZXdhbGxSdWxlc1JlcXVlc3QSOwoFcnVsZXMYASADKAsyLC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2xpZW50RmlyZXdhbGxSdWxlImAKHlNldENsaWVudEZpcmV3YWxsUnVsZXNSZXNwb25zZRI+CgdyZWZ1c2VkGAEgAygLMi0ud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlZnVzZWRGaXJld2FsbFJ1bGUiYQoTUmVmdXNlZEZpcmV3YWxsUnVsZRI6CgRydWxlGAEgASgLMiwud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkNsaWVudEZpcmV3YWxsUnVsZRIOCgZyZWFzb24YAiABKAkiJgoTRmFjdG9yeVJlc2V0UmVxdWVzdBIPCgdjb25maXJtGAEgASgIIhYKFEZhY3RvcnlSZXNldFJlc3BvbnNlIjwKF1NldFJlbW90ZVN1cHBvcnRSZXF1ZXN0Eg8KB2VuYWJsZWQYASABKAgSEAoIYXV0aF9rZXkYAiABKAkiGgoYU2V0UmVtb3RlU3VwcG9ydFJlc3BvbnNlIksKDFVwZGF0ZVdpbmRvdxIUCgxzdGFydF9taW51dGUYASABKA0SEgoKZW5kX21pbnV0ZRgCIAEoDRIRCgl0aW1lX3pvbmUYAyABKAkiGAoWR2V0VXBkYXRlV2luZG93UmVxdWVzdCJ7ChdHZXRVcGRhdGVXaW5kb3dSZXNwb25zZRI2CgZ3aW5kb3cYASABKAsyJi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuVXBkYXRlV2luZG93EhIKCmNvbmZpZ3VyZWQYAiABKAgSFAoMbmV4dF9vcGVuX21zGAMgASgSIlAKFlNldFVwZGF0ZVdpbmRvd1JlcXVlc3QSNgoGd2luZG93GAEgASgLMiYud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlVwZGF0ZVdpbmRvdyJdChdTZXRVcGRhdGVXaW5kb3dSZXNwb25zZRJCCgdjdXJyZW50GAEgASgLMjEud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldFVwZGF0ZVdpbmRvd1Jlc3BvbnNlIhgKFkdldFVwZGF0ZVN0YXR1c1JlcXVlc3QijwMKF0dldFVwZGF0ZVN0YXR1c1Jlc3BvbnNlEhcKD2N1cnJlbnRfdmVyc2lvbhgBIAEoCRIPCgdjaGFubmVsGAIgASgJEgwKBGF1dG8YAyABKAgSGQoRZGV2ZWxvcG1lbnRfYnVpbGQYBCABKAgSNgoFcGhhc2UYBSABKA4yJy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuT3NVcGRhdGVQaGFzZRIYChBwcm9ncmVzc19wZXJjZW50GAYgASgNEhYKDnRhcmdldF92ZXJzaW9uGAcgASgJEhkKEWF2YWlsYWJsZV92ZXJzaW9uGAggASgJEhIKCmRvd25sb2FkZWQYCSABKAgSGQoRaW5zdGFsbGVkX3ZlcnNpb24YCiABKAkSFQoNbGFzdF9jaGVja19tcxgLIAEoEhITCgtsYXN0X3Jlc3VsdBgMIAEoCRISCgpsYXN0X2Vycm9yGA0gASgJEhcKD25leHRfaW5zdGFsbF9tcxgOIAEoEhIUCgxob2xkX2NsaWVudHMYDyABKAgiFwoVQ2hlY2tGb3JVcGRhdGVSZXF1ZXN0IhgKFkNoZWNrRm9yVXBkYXRlUmVzcG9uc2UiFgoUSW5zdGFsbFVwZGF0ZVJlcXVlc3QiFwoVSW5zdGFsbFVwZGF0ZVJlc3BvbnNlIjQKFlNldFVwZGF0ZVBvbGljeVJlcXVlc3QSEQoEYXV0bxgBIAEoCEgAiAEBQgcKBV9hdXRvIhkKF1NldFVwZGF0ZVBvbGljeVJlc3BvbnNlKsIBCg1Pc1VwZGF0ZVBoYXNlEhgKFE9TX1VQREFURV9QSEFTRV9JRExFEAASHAoYT1NfVVBEQVRFX1BIQVNFX0NIRUNLSU5HEAESHwobT1NfVVBEQVRFX1BIQVNFX0RPV05MT0FESU5HEAISHgoaT1NfVVBEQVRFX1BIQVNFX0lOU1RBTExJTkcQAxIdChlPU19VUERBVEVfUEhBU0VfUkVCT09USU5HEAQSGQoVT1NfVVBEQVRFX1BIQVNFX1RSSUFMEAUy1Q0KDVN5c3RlbVNlcnZpY2UScgoNR2V0U3lzdGVtSW5mbxIuLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRTeXN0ZW1JbmZvUmVxdWVzdBovLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRTeXN0ZW1JbmZvUmVzcG9uc2UiABJ7ChBHZXRVcGRhdGVSZXBvcnRzEjEud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldFVwZGF0ZVJlcG9ydHNSZXF1ZXN0GjIud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldFVwZGF0ZVJlcG9ydHNSZXNwb25zZSIAEnIKDUdldFdpZmlTdGF0dXMSLi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0V2lmaVN0YXR1c1JlcXVlc3QaLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0V2lmaVN0YXR1c1Jlc3BvbnNlIgASbwoIU2NhbldpZmkSLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3lzdGVtU2NhbldpZmlSZXF1ZXN0GjAud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlN5c3RlbVNjYW5XaWZpUmVzcG9uc2UiABJvCghKb2luV2lmaRIvLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TeXN0ZW1Kb2luV2lmaVJlcXVlc3QaMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU3lzdGVtSm9pbldpZmlSZXNwb25zZSIAEl0KBlNldFNTSBInLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TZXRTU0hSZXF1ZXN0Gigud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlNldFNTSFJlc3BvbnNlIgASXQoGUmVib290Eicud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlJlYm9vdFJlcXVlc3QaKC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuUmVib290UmVzcG9uc2UiABJvCgxGYWN0b3J5UmVzZXQSLS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuRmFjdG9yeVJlc2V0UmVxdWVzdBouLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5GYWN0b3J5UmVzZXRSZXNwb25zZSIAEnsKEFNldFJlbW90ZVN1cHBvcnQSMS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU2V0UmVtb3RlU3VwcG9ydFJlcXVlc3QaMi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU2V0UmVtb3RlU3VwcG9ydFJlc3BvbnNlIgASeAoPR2V0VXBkYXRlU3RhdHVzEjAud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLkdldFVwZGF0ZVN0YXR1c1JlcXVlc3QaMS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0VXBkYXRlU3RhdHVzUmVzcG9uc2UiABJ1Cg5DaGVja0ZvclVwZGF0ZRIvLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5DaGVja0ZvclVwZGF0ZVJlcXVlc3QaMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuQ2hlY2tGb3JVcGRhdGVSZXNwb25zZSIAEnIKDUluc3RhbGxVcGRhdGUSLi53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuSW5zdGFsbFVwZGF0ZVJlcXVlc3QaLy53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuSW5zdGFsbFVwZGF0ZVJlc3BvbnNlIgASeAoPU2V0VXBkYXRlUG9saWN5EjAud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlNldFVwZGF0ZVBvbGljeVJlcXVlc3QaMS53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuU2V0VXBkYXRlUG9saWN5UmVzcG9uc2UiABJ4Cg9HZXRVcGRhdGVXaW5kb3cSMC53b29kaG91c2UuYXBpLnYyLmNsaWVudHMuR2V0VXBkYXRlV2luZG93UmVxdWVzdBoxLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5HZXRVcGRhdGVXaW5kb3dSZXNwb25zZSIAEngKD1NldFVwZGF0ZVdpbmRvdxIwLndvb2Rob3VzZS5hcGkudjIuY2xpZW50cy5TZXRVcGRhdGVXaW5kb3dSZXF1ZXN0GjEud29vZGhvdXNlLmFwaS52Mi5jbGllbnRzLlNldFVwZGF0ZVdpbmRvd1Jlc3BvbnNlIgBCPVo7Z2l0aHViLmNvbS9qaW1qaWJvbmUvd29vZGhvdXNlLWFwaS9nby92Mi9jbGllbnRzO2NsaWVudHNhcGliBnByb3RvMw");
 
 /**
  * @generated from message woodhouse.api.v2.clients.GetSystemInfoRequest
@@ -675,6 +676,373 @@ export const SetRemoteSupportResponseSchema: GenMessage<SetRemoteSupportResponse
   messageDesc(file_clients_system_service, 26);
 
 /**
+ * @generated from message woodhouse.api.v2.clients.UpdateWindow
+ */
+export type UpdateWindow = Message<"woodhouse.api.v2.clients.UpdateWindow"> & {
+  /**
+   * Minutes after midnight, 0-1439. A window that ends before it starts
+   * runs over midnight. At least 60 minutes long.
+   *
+   * @generated from field: uint32 start_minute = 1;
+   */
+  startMinute: number;
+
+  /**
+   * @generated from field: uint32 end_minute = 2;
+   */
+  endMinute: number;
+
+  /**
+   * IANA name, e.g. "Europe/London". Empty means the host's time zone,
+   * which is UTC on woodhouse-os.
+   *
+   * @generated from field: string time_zone = 3;
+   */
+  timeZone: string;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.UpdateWindow.
+ * Use `create(UpdateWindowSchema)` to create a new message.
+ */
+export const UpdateWindowSchema: GenMessage<UpdateWindow> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 27);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.GetUpdateWindowRequest
+ */
+export type GetUpdateWindowRequest = Message<"woodhouse.api.v2.clients.GetUpdateWindowRequest"> & {
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.GetUpdateWindowRequest.
+ * Use `create(GetUpdateWindowRequestSchema)` to create a new message.
+ */
+export const GetUpdateWindowRequestSchema: GenMessage<GetUpdateWindowRequest> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 28);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.GetUpdateWindowResponse
+ */
+export type GetUpdateWindowResponse = Message<"woodhouse.api.v2.clients.GetUpdateWindowResponse"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.UpdateWindow window = 1;
+   */
+  window?: UpdateWindow | undefined;
+
+  /**
+   * False while the window is the default, so a UI can suggest the
+   * viewer's time zone.
+   *
+   * @generated from field: bool configured = 2;
+   */
+  configured: boolean;
+
+  /**
+   * When the window is next open, in Unix milliseconds: now if it is open.
+   *
+   * @generated from field: sint64 next_open_ms = 3;
+   */
+  nextOpenMs: bigint;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.GetUpdateWindowResponse.
+ * Use `create(GetUpdateWindowResponseSchema)` to create a new message.
+ */
+export const GetUpdateWindowResponseSchema: GenMessage<GetUpdateWindowResponse> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 29);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.SetUpdateWindowRequest
+ */
+export type SetUpdateWindowRequest = Message<"woodhouse.api.v2.clients.SetUpdateWindowRequest"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.UpdateWindow window = 1;
+   */
+  window?: UpdateWindow | undefined;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.SetUpdateWindowRequest.
+ * Use `create(SetUpdateWindowRequestSchema)` to create a new message.
+ */
+export const SetUpdateWindowRequestSchema: GenMessage<SetUpdateWindowRequest> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 30);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.SetUpdateWindowResponse
+ */
+export type SetUpdateWindowResponse = Message<"woodhouse.api.v2.clients.SetUpdateWindowResponse"> & {
+  /**
+   * @generated from field: woodhouse.api.v2.clients.GetUpdateWindowResponse current = 1;
+   */
+  current?: GetUpdateWindowResponse | undefined;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.SetUpdateWindowResponse.
+ * Use `create(SetUpdateWindowResponseSchema)` to create a new message.
+ */
+export const SetUpdateWindowResponseSchema: GenMessage<SetUpdateWindowResponse> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 31);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.GetUpdateStatusRequest
+ */
+export type GetUpdateStatusRequest = Message<"woodhouse.api.v2.clients.GetUpdateStatusRequest"> & {
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.GetUpdateStatusRequest.
+ * Use `create(GetUpdateStatusRequestSchema)` to create a new message.
+ */
+export const GetUpdateStatusRequestSchema: GenMessage<GetUpdateStatusRequest> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 32);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.GetUpdateStatusResponse
+ */
+export type GetUpdateStatusResponse = Message<"woodhouse.api.v2.clients.GetUpdateStatusResponse"> & {
+  /**
+   * @generated from field: string current_version = 1;
+   */
+  currentVersion: string;
+
+  /**
+   * @generated from field: string channel = 2;
+   */
+  channel: string;
+
+  /**
+   * Install new versions automatically, in the update window.
+   *
+   * @generated from field: bool auto = 3;
+   */
+  auto: boolean;
+
+  /**
+   * Development builds never update, by hand or automatically.
+   *
+   * @generated from field: bool development_build = 4;
+   */
+  developmentBuild: boolean;
+
+  /**
+   * @generated from field: woodhouse.api.v2.clients.OsUpdatePhase phase = 5;
+   */
+  phase: OsUpdatePhase;
+
+  /**
+   * Of the download or install in progress, 0-100.
+   *
+   * @generated from field: uint32 progress_percent = 6;
+   */
+  progressPercent: number;
+
+  /**
+   * The version being downloaded, installed or tried, if any.
+   *
+   * @generated from field: string target_version = 7;
+   */
+  targetVersion: string;
+
+  /**
+   * A newer version that is not installed yet, if any.
+   *
+   * @generated from field: string available_version = 8;
+   */
+  availableVersion: string;
+
+  /**
+   * The available version is on the device, verified.
+   *
+   * @generated from field: bool downloaded = 9;
+   */
+  downloaded: boolean;
+
+  /**
+   * A version written to the other slot that is waiting for a reboot.
+   *
+   * @generated from field: string installed_version = 10;
+   */
+  installedVersion: string;
+
+  /**
+   * Zero if never.
+   *
+   * @generated from field: sint64 last_check_ms = 11;
+   */
+  lastCheckMs: bigint;
+
+  /**
+   * One line on the outcome of the last run.
+   *
+   * @generated from field: string last_result = 12;
+   */
+  lastResult: string;
+
+  /**
+   * Why the last run failed; empty if it did not.
+   *
+   * @generated from field: string last_error = 13;
+   */
+  lastError: string;
+
+  /**
+   * When the available version will be installed automatically; zero if it
+   * will not be.
+   *
+   * @generated from field: sint64 next_install_ms = 14;
+   */
+  nextInstallMs: bigint;
+
+  /**
+   * Client updates must wait: an OS update is being installed or tried, or
+   * is due in the current window.
+   *
+   * @generated from field: bool hold_clients = 15;
+   */
+  holdClients: boolean;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.GetUpdateStatusResponse.
+ * Use `create(GetUpdateStatusResponseSchema)` to create a new message.
+ */
+export const GetUpdateStatusResponseSchema: GenMessage<GetUpdateStatusResponse> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 33);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.CheckForUpdateRequest
+ */
+export type CheckForUpdateRequest = Message<"woodhouse.api.v2.clients.CheckForUpdateRequest"> & {
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.CheckForUpdateRequest.
+ * Use `create(CheckForUpdateRequestSchema)` to create a new message.
+ */
+export const CheckForUpdateRequestSchema: GenMessage<CheckForUpdateRequest> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 34);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.CheckForUpdateResponse
+ */
+export type CheckForUpdateResponse = Message<"woodhouse.api.v2.clients.CheckForUpdateResponse"> & {
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.CheckForUpdateResponse.
+ * Use `create(CheckForUpdateResponseSchema)` to create a new message.
+ */
+export const CheckForUpdateResponseSchema: GenMessage<CheckForUpdateResponse> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 35);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.InstallUpdateRequest
+ */
+export type InstallUpdateRequest = Message<"woodhouse.api.v2.clients.InstallUpdateRequest"> & {
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.InstallUpdateRequest.
+ * Use `create(InstallUpdateRequestSchema)` to create a new message.
+ */
+export const InstallUpdateRequestSchema: GenMessage<InstallUpdateRequest> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 36);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.InstallUpdateResponse
+ */
+export type InstallUpdateResponse = Message<"woodhouse.api.v2.clients.InstallUpdateResponse"> & {
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.InstallUpdateResponse.
+ * Use `create(InstallUpdateResponseSchema)` to create a new message.
+ */
+export const InstallUpdateResponseSchema: GenMessage<InstallUpdateResponse> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 37);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.SetUpdatePolicyRequest
+ */
+export type SetUpdatePolicyRequest = Message<"woodhouse.api.v2.clients.SetUpdatePolicyRequest"> & {
+  /**
+   * Unset fields are not changed.
+   *
+   * @generated from field: optional bool auto = 1;
+   */
+  auto?: boolean | undefined;
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.SetUpdatePolicyRequest.
+ * Use `create(SetUpdatePolicyRequestSchema)` to create a new message.
+ */
+export const SetUpdatePolicyRequestSchema: GenMessage<SetUpdatePolicyRequest> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 38);
+
+/**
+ * @generated from message woodhouse.api.v2.clients.SetUpdatePolicyResponse
+ */
+export type SetUpdatePolicyResponse = Message<"woodhouse.api.v2.clients.SetUpdatePolicyResponse"> & {
+};
+
+/**
+ * Describes the message woodhouse.api.v2.clients.SetUpdatePolicyResponse.
+ * Use `create(SetUpdatePolicyResponseSchema)` to create a new message.
+ */
+export const SetUpdatePolicyResponseSchema: GenMessage<SetUpdatePolicyResponse> = /*@__PURE__*/
+  messageDesc(file_clients_system_service, 39);
+
+/**
+ * @generated from enum woodhouse.api.v2.clients.OsUpdatePhase
+ */
+export enum OsUpdatePhase {
+  /**
+   * @generated from enum value: OS_UPDATE_PHASE_IDLE = 0;
+   */
+  IDLE = 0,
+
+  /**
+   * @generated from enum value: OS_UPDATE_PHASE_CHECKING = 1;
+   */
+  CHECKING = 1,
+
+  /**
+   * @generated from enum value: OS_UPDATE_PHASE_DOWNLOADING = 2;
+   */
+  DOWNLOADING = 2,
+
+  /**
+   * @generated from enum value: OS_UPDATE_PHASE_INSTALLING = 3;
+   */
+  INSTALLING = 3,
+
+  /**
+   * Installed; the reboot into it has been requested.
+   *
+   * @generated from enum value: OS_UPDATE_PHASE_REBOOTING = 4;
+   */
+  REBOOTING = 4,
+
+  /**
+   * Running the new version on trial: its health check has not passed yet.
+   *
+   * @generated from enum value: OS_UPDATE_PHASE_TRIAL = 5;
+   */
+  TRIAL = 5,
+}
+
+/**
+ * Describes the enum woodhouse.api.v2.clients.OsUpdatePhase.
+ */
+export const OsUpdatePhaseSchema: GenEnum<OsUpdatePhase> = /*@__PURE__*/
+  enumDesc(file_clients_system_service, 0);
+
+/**
  * @generated from service woodhouse.api.v2.clients.SystemService
  */
 export const SystemService: GenService<{
@@ -764,6 +1132,70 @@ export const SystemService: GenService<{
     methodKind: "unary";
     input: typeof SetRemoteSupportRequestSchema;
     output: typeof SetRemoteSupportResponseSchema;
+  },
+  /**
+   * The OS updater's state. Cheap to poll; there is no stream because the
+   * device reboots in the middle of an update.
+   *
+   * @generated from rpc woodhouse.api.v2.clients.SystemService.GetUpdateStatus
+   */
+  getUpdateStatus: {
+    methodKind: "unary";
+    input: typeof GetUpdateStatusRequestSchema;
+    output: typeof GetUpdateStatusResponseSchema;
+  },
+  /**
+   * Look for a new OS version now. Returns once the check has started; the
+   * outcome is in GetUpdateStatus. With automatic updates on, a version
+   * that is found is also downloaded, but not installed.
+   *
+   * @generated from rpc woodhouse.api.v2.clients.SystemService.CheckForUpdate
+   */
+  checkForUpdate: {
+    methodKind: "unary";
+    input: typeof CheckForUpdateRequestSchema;
+    output: typeof CheckForUpdateResponseSchema;
+  },
+  /**
+   * Download (if needed) and install the available OS version, then reboot
+   * into it, at any time and even with automatic updates off. Returns once
+   * started. FAILED_PRECONDITION if there is nothing to install, an
+   * install is already running, or a client is being updated.
+   *
+   * @generated from rpc woodhouse.api.v2.clients.SystemService.InstallUpdate
+   */
+  installUpdate: {
+    methodKind: "unary";
+    input: typeof InstallUpdateRequestSchema;
+    output: typeof InstallUpdateResponseSchema;
+  },
+  /**
+   * @generated from rpc woodhouse.api.v2.clients.SystemService.SetUpdatePolicy
+   */
+  setUpdatePolicy: {
+    methodKind: "unary";
+    input: typeof SetUpdatePolicyRequestSchema;
+    output: typeof SetUpdatePolicyResponseSchema;
+  },
+  /**
+   * The daily window in which automatic updates are installed: the OS
+   * first, then clients. Kept by core, so it also works (for clients) when
+   * core is not running on woodhouse-os.
+   *
+   * @generated from rpc woodhouse.api.v2.clients.SystemService.GetUpdateWindow
+   */
+  getUpdateWindow: {
+    methodKind: "unary";
+    input: typeof GetUpdateWindowRequestSchema;
+    output: typeof GetUpdateWindowResponseSchema;
+  },
+  /**
+   * @generated from rpc woodhouse.api.v2.clients.SystemService.SetUpdateWindow
+   */
+  setUpdateWindow: {
+    methodKind: "unary";
+    input: typeof SetUpdateWindowRequestSchema;
+    output: typeof SetUpdateWindowResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_clients_system_service, 0);
