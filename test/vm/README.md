@@ -11,6 +11,7 @@ sockets live in `/run/user/900/woodhouse/clients/<id>/`.
 |---|---|---|
 | `offline` | no | Install, configure, stop/start, adoption after a core restart, recreate after the container is removed, and uninstall (keep, delete, refused without a choice) on podman and Docker, with a stand-in client. Container settings: sandbox, read-only bind of the client dir at `/run/woodhouse`, `WOODHOUSE_CORE_ADDR` and `WOODHOUSE_PAIR_TOKEN_FILE`, `NetworkMode: none` for `network: none`, no host-gateway extra hosts. Client socket and `pair-token` (`whpt_` prefix) exist while installed, and the dir is gone after uninstall. Client firewall ports: `GetFirewall` lists the rules of installed clients (self-managed core: mode MANUAL), a stopped client keeps them, a core restart keeps them, an install that clashes with an installed client's port is refused naming the holder, and uninstall (keep or delete) removes them. |
 | `pairing` | no | The real Rako bridge image pairs itself with the install token and connects, with no pairing request shown. Container restart and core restart reconnect without a token; uninstall keeping data leaves the record and volume and a reinstall reconnects without a token; uninstall deleting data removes container, volume, client record and socket dir. Rako's `permissions.ports` (UDP 9761) is listed as a firewall rule while it is installed and gone after uninstall. Podman runs the full sequence; Docker runs install, pair and delete. |
+| `updates` | no | In-place client updates (CLIENT-STORE-PLAN section 10) on podman and Docker, with the real Rako bridge behind a wrapper (six images, 0.1.0 to 0.1.5, one of them never connecting) so the health check has a connection to watch. Core runs with `installer.updates` shortened (window always open, 5s checks, connect 30s, stable 15s) and refreshes the catalogue every 5s, so the test republishes it with newer versions. Covers: an automatic update with no growth (previous version and snapshot recorded, reconnect, `/data` intact and owned by 65532); a version adding a UDP port needing approval, waiting, then applying with `accept_permissions` and opening the port; a version that never connects rolled back automatically with `/data` restored, not retried, a newer version then applied; a core restart in the middle of a good and of a failing update; dismiss hiding a version and a newer one showing again (also across a core restart); a manual update replacing the snapshot and a manual rollback restoring it. Takes about 35 minutes per engine. It also logs `FINDING:` lines (podman and Docker `/system/df` volume size, snapshot tar contents). |
 | `live` | yes | The real beta catalogue verifies with the built-in key; raw pull streams and pull progress against GHCR on both engines; the newest published Rako release pairs itself with the install token and connects. |
 
 ## Running
@@ -21,6 +22,7 @@ On a Linux build host with nix (flakes enabled) and KVM:
     # copy test/vm (including bin/) to the host, then there:
     nix build -L path:.#checks.x86_64-linux.offline
     nix build -L path:.#checks.x86_64-linux.pairing
+    nix build -L path:.#checks.x86_64-linux.updates
 
 `build-bins.sh` builds `woodhouse-core` and `whctl` from this repo,
 `whcatalogue` from `../woodhouse-sign` (override with `WOODHOUSE_SIGN_DIR`)
@@ -52,8 +54,15 @@ From the machine with the browser: `ssh -L 14080:127.0.0.1:14080 <host>`,
 then open http://127.0.0.1:14080 and log in as `admin` with the password in
 `common.py`. To change the VM's state, write a command into the driver's
 shared dir on the host, `$XDG_RUNTIME_DIR/shared-xchg/cmd` (`stop-engine`,
-`start-engine`, `core-log`, `core-stacks`, `disable-installer`, `enable-installer`, `os-managed`, `self-managed`, `install-ports-old`, `agent-log`, `stop`); the result
+`start-engine`, `core-log`, `core-stacks`, `disable-installer`, `enable-installer`, `os-managed`, `self-managed`, `install-ports-old`, `install-update-fixtures`, `agent-log`, `stop`); the result
 appears in `out` next to it.
+
+Two update fixtures are installed at start, at 0.1.0 and running the real
+Rako bridge so they connect: `woodhouse-testclient-update` is offered 0.1.1,
+which asks for nothing new, with automatic updates off so it stays
+"available"; `woodhouse-testclient-update-approval` is offered 0.1.2, which
+adds UDP port 9770, so it needs approval. `install-update-fixtures` installs
+them again after an uninstall.
 
 `os-managed` restarts core with `--agent-socket` pointing at `fakeagent`, a
 stand-in for woodhouse-agent that accepts client firewall rules (refusing
@@ -67,7 +76,7 @@ client at 1.0.0, whose ports the clash test client then collides with.
 
 - `flake.nix`: the VM, the test images (stand-in client, Rako) and the checks.
 - `common.py`: helpers, prepended to each script by the flake.
-- `offline.py`, `pairing.py`, `live.py`: the test scripts; `webui.py`: the
+- `offline.py`, `pairing.py`, `updates.py`, `live.py`: the test scripts; `webui.py`: the
   webui stage.
 - `rako-client.json`: copy of `woodhouse-rako/woodhouse-client.json`, used as
   the Rako image's `io.woodhouse.client` label and its catalogue manifest.

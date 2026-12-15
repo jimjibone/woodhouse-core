@@ -173,12 +173,26 @@ def publish_catalogue(clients, channel="test"):
     machine.wait_until_succeeds(f"curl -sf http://127.0.0.1:8088/channels/{channel}/index.json.sig >/dev/null")
 
 
-def start_core(engine, socket_in="config", channel="test", agent_socket=None):
+def republish_catalogue(clients, channel="test"):
+    """Replace the clients of the served catalogue and sign it again (the
+    serial goes up, as core insists)."""
+    path = f"/srv/cat/channels/{channel}/index.json"
+    index = json.loads(machine.succeed(f"cat {path}"))
+    index["clients"] = clients
+    machine.succeed(f"echo {shlex.quote(json.dumps(index))} > {path}")
+    machine.succeed(f"whcatalogue sign -repo /srv/cat -channel {channel} -key /srv/cat/keys/catalogue.key")
+    machine.succeed(f"whcatalogue verify -pub /srv/cat/keys/catalogue.pub {path}")
+    machine.succeed("chmod -R a+rX /srv/cat")
+
+
+def start_core(engine, socket_in="config", channel="test", agent_socket=None, updates=None):
     """Run core as uid 900 in unit core-<engine>, logged in as admin.
     socket_in: "config" (container-socket in the config file), "flag"
     (--container-socket) or "default" (podman's default socket).
     agent_socket: with one, core hands its client firewall rules to the
-    agent there (as on woodhouse-os); without, it only lists them."""
+    agent there (as on woodhouse-os); without, it only lists them.
+    updates: the installer.updates settings; with them the catalogue is also
+    refreshed every 5s, so a republished one is seen quickly."""
     sock, api, web = ENGINES[engine]
     d = f"{HOME}/core-{engine}"
     installer = {
@@ -192,6 +206,9 @@ def start_core(engine, socket_in="config", channel="test", agent_socket=None):
         installer["container-socket"] = sock
     elif socket_in == "flag":
         flag = f"--container-socket {sock}"
+    if updates:
+        installer["updates"] = updates
+        installer["refresh-interval"] = "5s"
     if agent_socket:
         flag += f" --agent-socket {agent_socket}"
     cfg = {

@@ -17,11 +17,23 @@
 #   install-ports-old                 install the ports test client at 1.0.0
 #                                     (the install the clash test client then
 #                                     collides with)
+#   install-update-fixtures           install the two update fixtures again
+#                                     (they are installed at start)
 #   stop                              end the stage
+#
+# Update fixtures (installed at start, at 0.1.0, running the real Rako bridge
+# so they connect): UPD_AUTO is offered 0.1.1, which asks for nothing new,
+# with automatic updates off so it stays "available"; UPD_APPROVAL is offered
+# 0.1.2, which adds UDP port 9770, so it needs approval. Updating either
+# works: the images exist (0.1.3 is a build that never connects, not offered).
 
 CLIENT = "woodhouse-testclient"
 NONET = "woodhouse-testclient-nonet"
 RAKO = "woodhouse-rako"
+UPD_AUTO = "woodhouse-testclient-update"
+UPD_APPROVAL = "woodhouse-testclient-update-approval"
+UPD_REPO = "localhost:5000/woodhouse/updclient"
+UPD_CONFIG = '{"read_only": true}'
 PORTS = "woodhouse-testclient-ports"
 CLASH = "woodhouse-testclient-clash"
 AGENT_SOCKET = f"{RUNTIME}/fake-agent.sock"
@@ -85,6 +97,26 @@ def entry(client_id, ref, version, m, *more):
 
 
 rako_manifest = json.loads(machine.succeed("cat /etc/rako-client.json"))
+upd_refs = {v: push_image(f"/etc/updclient-image-{v}", UPD_REPO, v) for v in ["0.1.0", "0.1.1", "0.1.2"]}
+
+
+def upd_manifest(client_id, name, network, ports=None):
+    m = json.loads(json.dumps(rako_manifest))
+    m["id"], m["name"] = client_id, name
+    m["permissions"] = {"network": network, "devices": []}
+    if ports:
+        m["permissions"]["ports"] = ports
+    return m
+
+
+def upd_entry(client_id, name, network, versions):
+    """versions: (version, ports) in the order offered."""
+    return {"id": client_id, "versions": [
+        {"version": v, "image": upd_refs[v], "published": "2026-01-01T00:00:00Z",
+         "manifest": upd_manifest(client_id, name, network, ports)}
+        for v, ports in versions
+    ]}
+
 
 publish_catalogue([
     entry(CLIENT, image_ref, "1.0.0", manifest(
@@ -106,6 +138,11 @@ publish_catalogue([
     entry(CLASH, image_ref, "1.0.0", manifest(
         CLASH, "Test client clashing on a port", "host", [], {"type": "object", "properties": {}},
         [{"protocol": "udp", "port": 9762, "description": "Other replies"}])),
+    upd_entry(UPD_AUTO, "Test client with an update", "outbound", [("0.1.0", None), ("0.1.1", None)]),
+    upd_entry(UPD_APPROVAL, "Test client with an update needing approval", "host", [
+        ("0.1.0", None),
+        ("0.1.2", [{"protocol": "udp", "port": 9770, "description": "Test replies"}]),
+    ]),
 ])
 
 # A stand-in for woodhouse-agent: takes the client firewall rules.
@@ -117,6 +154,21 @@ machine.wait_until_succeeds(f"test -S {AGENT_SOCKET}")
 
 start_core("podman", socket_in="default")
 login("podman")
+
+
+def install_update_fixtures():
+    """The two update fixtures, at 0.1.0 (the catalogue offers newer ones).
+    Automatic updates are switched off, so the first stays "available"."""
+    have = {c.get("clientId", c.get("client_id")) for c in call_json("podman", "ListInstalled").get("clients", [])}
+    for cid in (UPD_AUTO, UPD_APPROVAL):
+        if cid in have:
+            continue
+        call("podman", "Install", {"client_id": cid, "version": "0.1.0", "config_json": UPD_CONFIG,
+                                   "accept_permissions": True})
+        call("podman", "SetAutoUpdate", {"client_id": cid, "enabled": False})
+
+
+install_update_fixtures()
 machine.log("stage ready: webui on host 127.0.0.1:14080, user admin")
 
 def set_installer(enabled, agent=False):
@@ -192,6 +244,9 @@ while waited < deadline:
         out = "core restarted without an agent"
     elif cmd == "install-ports-old":
         out = call("podman", "Install", {"client_id": PORTS, "version": "1.0.0", "accept_permissions": True})
+    elif cmd == "install-update-fixtures":
+        install_update_fixtures()
+        out = "update fixtures installed"
     elif cmd == "agent-log":
         machine.succeed("cp /tmp/fakeagent.log /tmp/shared/fakeagent.log")
         out = "fakeagent.log written"

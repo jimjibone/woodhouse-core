@@ -86,6 +86,66 @@
         };
       };
 
+      # Stand-in for update tests: the real Rako bridge (so it pairs and stays
+      # connected) behind a shell wrapper that records each start and a
+      # marker in /data. One image per version; the wrapper text differs, so
+      # each has its own digest. "bad" versions never connect: the wrapper
+      # leaves a file in /data, then idles instead of running the bridge.
+      rakoBin = pkgs.runCommand "woodhouse-rako-bin" { } ''
+        mkdir -p $out/bin
+        cp ${./bin/woodhouse-rako} $out/bin/woodhouse-rako
+        chmod 0755 $out/bin/woodhouse-rako
+      '';
+      updVersions = {
+        "0.1.0" = "ok";
+        "0.1.1" = "ok";
+        "0.1.2" = "ok";
+        "0.1.3" = "bad";
+        "0.1.4" = "ok";
+        "0.1.5" = "ok";
+      };
+      mkUpdImage = version: mode:
+        let
+          wrapper = pkgs.writeTextFile {
+            name = "updclient-${version}";
+            executable = true;
+            destination = "/bin/updclient";
+            text = ''
+              #!/bin/sh
+              echo "updclient version=${version} mode=${mode}"
+              echo "${version}" >> /data/boots-log
+              [ -e /data/marker ] || echo "created-by-${version}" > /data/marker
+              ${if mode == "bad" then ''
+                echo bad-ran > /data/bad-ran
+                echo "never connecting"
+                exec sleep 2147483647
+              '' else ''
+                exec /bin/woodhouse-rako "$@"
+              ''}
+            '';
+          };
+        in pkgs.dockerTools.buildLayeredImage {
+          name = "updclient";
+          tag = version;
+          contents = [ pkgs.pkgsStatic.busybox rakoBin wrapper ];
+          extraCommands = ''
+            mkdir -p data tmp
+            chmod 1777 tmp
+          '';
+          fakeRootCommands = ''
+            chown 65532:65532 data
+            chmod 0755 data
+          '';
+          config = {
+            Entrypoint = [ "/bin/updclient" ];
+            Cmd = [ "--store" "/data" ];
+            User = "65532:65532";
+          };
+        };
+      updEtc = pkgs.lib.mapAttrs'
+        (v: m: pkgs.lib.nameValuePair "updclient-image-${v}" { source = mkUpdImage v m; })
+        updVersions;
+
       bins = pkgs.runCommand "installer-test-bins" { } ''
         mkdir -p $out/bin
         cp ${./bin/woodhouse-core} $out/bin/woodhouse-core
@@ -132,23 +192,26 @@
         '';
 
         environment.systemPackages = [ bins pkgs.skopeo pkgs.jq pkgs.python3 pkgs.curl ];
-        environment.etc."testclient-image".source = testImage;
-        environment.etc."rako-image".source = rakoImage;
-        environment.etc."rako-client.json".source = ./rako-client.json;
-        environment.etc."installer-test/policy.json".text = builtins.toJSON {
-          default = [ { type = "insecureAcceptAnything"; } ];
-        };
+        environment.etc = {
+          "testclient-image".source = testImage;
+          "rako-image".source = rakoImage;
+          "rako-client.json".source = ./rako-client.json;
+          "installer-test/policy.json".text = builtins.toJSON {
+            default = [ { type = "insecureAcceptAnything"; } ];
+          };
+        } // updEtc;
       };
 
       # common.py is prepended to each script.
       script = name: builtins.readFile ./common.py + "\n" + builtins.readFile name;
-      mkTest = name: file: pkgs.testers.runNixOSTest {
-        inherit name;
+      mkTestWith = globalTimeout: name: file: pkgs.testers.runNixOSTest {
+        inherit name globalTimeout;
         skipTypeCheck = true;
         skipLint = true;
         nodes.machine = node;
         testScript = script file;
       };
+      mkTest = mkTestWith 3600;
       # The webui stage forwards core's ports to the host's loopback, for a
       # browser reached through an ssh tunnel.
       mkStage = name: file: pkgs.testers.runNixOSTest {
@@ -172,6 +235,9 @@
         offline = mkTest "client-installer-offline" ./offline.py;
         # Real Rako bridge pairing itself through the client socket; no internet.
         pairing = mkTest "client-installer-pairing" ./pairing.py;
+        # In-place updates: auto update, approval, health rollback, restarts
+        # mid-update, dismiss, manual rollback; no internet.
+        updates = mkTestWith (4 * 3600) "client-installer-updates" ./updates.py;
         # Needs internet: run the driver outside the build sandbox
         # (nix build .#checks.x86_64-linux.live.driver; ./result/bin/nixos-test-driver).
         live = mkTest "client-installer-live" ./live.py;
