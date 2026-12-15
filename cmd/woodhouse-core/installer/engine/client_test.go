@@ -317,3 +317,63 @@ func TestParseTimeMs(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveAndVolumeSize(t *testing.T) {
+	var putBody []byte
+	var putPath, putType string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/containers/abc/archive", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Query().Get("path") != "/data" {
+				http.Error(w, `{"message":"bad path"}`, http.StatusBadRequest)
+				return
+			}
+			io.WriteString(w, "TARBYTES")
+		case http.MethodPut:
+			putPath, putType = r.URL.Query().Get("path"), r.Header.Get("Content-Type")
+			putBody, _ = io.ReadAll(r.Body)
+		}
+	})
+	mux.HandleFunc("/containers/gone/archive", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"no such container"}`, http.StatusNotFound)
+	})
+	mux.HandleFunc("/system/df", func(w http.ResponseWriter, r *http.Request) {
+		jsonReply(w, map[string]any{"Volumes": []map[string]any{
+			{"Name": "v1", "UsageData": map[string]any{"Size": 1234, "RefCount": 1}},
+			{"Name": "v2", "UsageData": map[string]any{"Size": -1, "RefCount": 0}},
+			{"Name": "v3"},
+		}})
+	})
+	c := NewClient(fakeEngine(t, mux))
+	ctx := context.Background()
+
+	rc, err := c.CopyFrom(ctx, "abc", "/data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(got) != "TARBYTES" {
+		t.Errorf("CopyFrom = %q", got)
+	}
+	if _, err := c.CopyFrom(ctx, "gone", "/data"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("CopyFrom of a missing container = %v, want ErrNotFound", err)
+	}
+
+	if err := c.CopyTo(ctx, "abc", "/", strings.NewReader("UPLOAD")); err != nil {
+		t.Fatal(err)
+	}
+	if string(putBody) != "UPLOAD" || putPath != "/" || putType != "application/x-tar" {
+		t.Errorf("CopyTo sent %q to %q as %q", putBody, putPath, putType)
+	}
+
+	if size, ok, err := c.VolumeSize(ctx, "v1"); err != nil || !ok || size != 1234 {
+		t.Errorf("VolumeSize(v1) = %d, %v, %v", size, ok, err)
+	}
+	for _, name := range []string{"v2", "v3", "other"} {
+		if _, ok, err := c.VolumeSize(ctx, name); err != nil || ok {
+			t.Errorf("VolumeSize(%s) = ok %v, err %v; want unknown", name, ok, err)
+		}
+	}
+}

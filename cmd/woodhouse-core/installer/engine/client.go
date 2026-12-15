@@ -101,20 +101,27 @@ func (e *statusError) Unwrap() error {
 // do sends a request. Statuses in ok are success; the caller closes the body.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body any, ok ...int) (*http.Response, error) {
 	var reader io.Reader
+	contentType := ""
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
 		}
 		reader = bytes.NewReader(b)
+		contentType = "application/json"
 	}
+	return c.doBody(ctx, method, path, query, reader, contentType, ok...)
+}
+
+// doBody is do with a raw request body.
+func (c *Client) doBody(ctx context.Context, method, path string, query url.Values, reader io.Reader, contentType string, ok ...int) (*http.Response, error) {
 	u := url.URL{Scheme: "http", Host: "engine", Path: path, RawQuery: query.Encode()}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), reader)
 	if err != nil {
 		return nil, err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -347,4 +354,42 @@ func (c *Client) ListVolumes(ctx context.Context, labels []string) ([]string, er
 		names = append(names, v.Name)
 	}
 	return names, nil
+}
+
+// VolumeSize reads the volume's usage from the disk usage report, which
+// Docker and podman both serve. A size below zero is "not computed".
+func (c *Client) VolumeSize(ctx context.Context, name string) (int64, bool, error) {
+	var out struct {
+		Volumes []struct {
+			Name      string
+			UsageData *struct{ Size int64 }
+		}
+	}
+	if err := c.getJSON(ctx, "/system/df", url.Values{"type": {"volume"}}, &out); err != nil {
+		return 0, false, err
+	}
+	for _, v := range out.Volumes {
+		if v.Name == name && v.UsageData != nil && v.UsageData.Size >= 0 {
+			return v.UsageData.Size, true, nil
+		}
+	}
+	return 0, false, nil
+}
+
+func (c *Client) CopyFrom(ctx context.Context, id, path string) (io.ReadCloser, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/archive", url.Values{"path": {path}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
+
+func (c *Client) CopyTo(ctx context.Context, id, path string, tar io.Reader) error {
+	resp, err := c.doBody(ctx, http.MethodPut, "/containers/"+id+"/archive", url.Values{"path": {path}}, tar, "application/x-tar")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
 }

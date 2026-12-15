@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 )
 
 // Kind is the engine implementation.
@@ -67,6 +68,17 @@ type Engine interface {
 	CreateVolume(ctx context.Context, name string, labels map[string]string) error
 	RemoveVolume(ctx context.Context, name string) error
 	ListVolumes(ctx context.Context, labels []string) ([]string, error)
+	// VolumeSize returns the bytes a volume uses. ok is false if the engine
+	// does not report it.
+	VolumeSize(ctx context.Context, name string) (size int64, ok bool, err error)
+
+	// CopyFrom returns a tar of path in the container, which may be stopped
+	// (GET /containers/{id}/archive). The entries are named from the last
+	// element of path: "/data" gives "data/...". The caller closes it.
+	CopyFrom(ctx context.Context, id, path string) (io.ReadCloser, error)
+	// CopyTo extracts a tar into the directory path of the container, which
+	// may be created and never started (PUT /containers/{id}/archive).
+	CopyTo(ctx context.Context, id, path string, tar io.Reader) error
 }
 
 // PullEvent is one progress line of an image pull. ID is the layer, as the
