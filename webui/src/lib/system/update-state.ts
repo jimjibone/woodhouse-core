@@ -60,7 +60,9 @@ export function stateLine(s: StatusText): string {
 			? `Version ${s.availableVersion} is available and downloaded.`
 			: `Version ${s.availableVersion} is available.`;
 	}
-	return s.lastResult || 'Up to date.';
+	// The updater's own line, e.g. "up to date (2027.01.0; stable offers 2027.01.0)".
+	if (!s.lastResult || s.lastResult.startsWith('up to date')) return 'Up to date.';
+	return s.lastResult[0].toUpperCase() + s.lastResult.slice(1) + '.';
 }
 
 /** The version an install or reboot would move to: a waiting one, else an available one. */

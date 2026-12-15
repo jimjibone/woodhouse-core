@@ -142,10 +142,16 @@ export function formatInZone(ms: number, zone: string): string {
 	}
 }
 
+/**
+ * An open window (or an install that is due) is reported as the server's
+ * present, which the viewer's clock can be a little behind.
+ */
+export const NOW_SLACK_MS = 90_000;
+
 /** When the window next opens as text: "now (it is open)" or a date and time with its zone. */
 export function nextOpenText(nextOpenMs: number, zone: string, nowMs: number): string {
 	if (nextOpenMs <= 0) return '';
-	if (nextOpenMs <= nowMs) return 'The window is open now.';
+	if (nextOpenMs <= nowMs + NOW_SLACK_MS) return 'The window is open now.';
 	const at = formatInZone(nextOpenMs, zone);
 	return zone ? `Opens next on ${at} (${zone}).` : `Opens next on ${at} (your time zone).`;
 }

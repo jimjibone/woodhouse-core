@@ -23,6 +23,7 @@
 		stageMessage,
 		stateLine
 	} from '$lib/system/update-state';
+	import { NOW_SLACK_MS } from '$lib/system/update-window';
 	import ConfirmDialog from './confirm-dialog.svelte';
 
 	let { model }: { model: SystemModel } = $props();
@@ -116,9 +117,6 @@
 			{#if !following}
 				<div class="grid gap-1 text-sm" data-testid="updates-state">
 					<p>{stateLine(s)}</p>
-					{#if !isBusy(s.phase) && s.lastResult && (s.availableVersion || s.installedVersion)}
-						<p class="text-muted-foreground">{s.lastResult}</p>
-					{/if}
 				</div>
 
 				{#if showsProgress(s.phase)}
@@ -145,7 +143,8 @@
 
 					{#if nextInstall > 0 && version && s.auto}
 						<p class="text-sm" data-testid="updates-next">
-							Will install {formatTime(nextInstall)}, in the
+							Will install {nextInstall <= now + NOW_SLACK_MS ? 'within a few minutes' : formatTime(nextInstall)}, in
+							the
 							<a href="#window" class="underline underline-offset-2">update window</a>.
 						</p>
 					{/if}
