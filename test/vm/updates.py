@@ -227,20 +227,20 @@ def run_engine(engine):
 
         w = window()
         assert not w.get("configured"), w
-        assert int(w["window"].get("startMinute", 0)) == 120 and int(w["window"]["endMinute"]) == 300, w
+        assert int(w["window"].get("start_minute", 0)) == 120 and int(w["window"]["end_minute"]) == 300, w
         # Over midnight, in a zone with daylight saving.
         req = shlex.quote(json.dumps({"window": {"start_minute": 1320, "end_minute": 90, "time_zone": "Europe/London"}}))
         as_wh(f"whctl -p {engine} call SystemService/SetUpdateWindow {req}")
         w = window()
         assert w.get("configured") is True, w
-        assert int(w["window"]["startMinute"]) == 1320 and int(w["window"]["endMinute"]) == 90, w
-        assert w["window"]["timeZone"] == "Europe/London", w
-        assert int(w["nextOpenMs"]) > 0, w
+        assert int(w["window"]["start_minute"]) == 1320 and int(w["window"]["end_minute"]) == 90, w
+        assert w["window"]["time_zone"] == "Europe/London", w
+        assert int(w["next_open_ms"]) > 0, w
         # Too short is refused and changes nothing.
         bad = shlex.quote(json.dumps({"window": {"start_minute": 60, "end_minute": 90}}))
         status, out, err = as_wh_status(f"whctl -p {engine} call SystemService/SetUpdateWindow {bad}")
         assert status != 0 and "60 minutes" in err, (status, out, err)
-        assert int(window()["window"]["startMinute"]) == 1320
+        assert int(window()["window"]["start_minute"]) == 1320
         # No agent: the rest of the service is unavailable.
         status, out, err = as_wh_status(f"whctl -p {engine} call SystemService/GetUpdateStatus")
         assert status != 0, out
