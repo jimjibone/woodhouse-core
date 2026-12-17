@@ -86,6 +86,28 @@
         };
       };
 
+      # The real Tasmota bridge, packaged the same way.
+      tasmotaManifest = builtins.toJSON (builtins.fromJSON (builtins.readFile ./tasmota-client.json));
+      tasmotaImage = pkgs.dockerTools.buildLayeredImage {
+        name = "woodhouse-tasmota";
+        tag = "0.1.0";
+        extraCommands = ''
+          cp ${./bin/woodhouse-tasmota} woodhouse-tasmota
+          chmod 0755 woodhouse-tasmota
+          mkdir -p data
+        '';
+        fakeRootCommands = ''
+          chown 65532:65532 data
+          chmod 0755 data
+        '';
+        config = {
+          Entrypoint = [ "/woodhouse-tasmota" ];
+          Cmd = [ "--store" "/data" ];
+          User = "65532:65532";
+          Labels = { "io.woodhouse.client" = tasmotaManifest; };
+        };
+      };
+
       # Stand-in for update tests: the real Rako bridge (so it pairs and stays
       # connected) behind a shell wrapper that records each start and a
       # marker in /data. One image per version; the wrapper text differs, so
@@ -152,6 +174,7 @@
         cp ${./bin/whctl} $out/bin/whctl
         cp ${./bin/fakeagent} $out/bin/fakeagent
         cp ${./bin/whcatalogue} $out/bin/whcatalogue
+        cp ${./bin/woodhouse-tasmota} $out/bin/woodhouse-tasmota
         chmod +x $out/bin/*
       '';
 
@@ -196,6 +219,8 @@
           "testclient-image".source = testImage;
           "rako-image".source = rakoImage;
           "rako-client.json".source = ./rako-client.json;
+          "tasmota-image".source = tasmotaImage;
+          "tasmota-client.json".source = ./tasmota-client.json;
           "installer-test/policy.json".text = builtins.toJSON {
             default = [ { type = "insecureAcceptAnything"; } ];
           };
@@ -235,6 +260,9 @@
         offline = mkTest "client-installer-offline" ./offline.py;
         # Real Rako bridge pairing itself through the client socket; no internet.
         pairing = mkTest "client-installer-pairing" ./pairing.py;
+        # Real Tasmota bridge run by hand, then taken over by an install; fake
+        # devices; no internet.
+        tasmota = mkTest "client-installer-tasmota" ./tasmota.py;
         # In-place updates: auto update, approval, health rollback, restarts
         # mid-update, dismiss, manual rollback; no internet.
         updates = mkTestWith (4 * 3600) "client-installer-updates" ./updates.py;

@@ -12,6 +12,7 @@ sockets live in `/run/user/900/woodhouse/clients/<id>/`.
 | `offline` | no | Install, configure, stop/start, adoption after a core restart, recreate after the container is removed, and uninstall (keep, delete, refused without a choice) on podman and Docker, with a stand-in client. Container settings: sandbox, read-only bind of the client dir at `/run/woodhouse`, `WOODHOUSE_CORE_ADDR` and `WOODHOUSE_PAIR_TOKEN_FILE`, `NetworkMode: none` for `network: none`, no host-gateway extra hosts. Client socket and `pair-token` (`whpt_` prefix) exist while installed, and the dir is gone after uninstall. Client firewall ports: `GetFirewall` lists the rules of installed clients (self-managed core: mode MANUAL), a stopped client keeps them, a core restart keeps them, an install that clashes with an installed client's port is refused naming the holder, and uninstall (keep or delete) removes them. |
 | `pairing` | no | The real Rako bridge image pairs itself with the install token and connects, with no pairing request shown. Container restart and core restart reconnect without a token; uninstall keeping data leaves the record and volume and a reinstall reconnects without a token; uninstall deleting data removes container, volume, client record and socket dir. Rako's `permissions.ports` (UDP 9761) is listed as a firewall rule while it is installed and gone after uninstall. Podman runs the full sequence; Docker runs install, pair and delete. |
 | `updates` | no | In-place client updates (CLIENT-STORE-PLAN section 10) on podman and Docker, with the real Rako bridge behind a wrapper (six images, 0.1.0 to 0.1.5, one of them never connecting) so the health check has a connection to watch. Core runs with `installer.updates` shortened (window always open, 5s checks, connect 30s, stable 15s) and refreshes the catalogue every 5s, so the test republishes it with newer versions. Covers: the update window set, read back and refused when too short (SystemService, answered by core with no agent); an automatic update with no growth (previous version and snapshot recorded, reconnect, `/data` intact and owned by 65532); a version adding a UDP port needing approval, waiting, then applying with `accept_permissions` and opening the port; a version that never connects rolled back automatically with `/data` restored, not retried, a newer version then applied; a core restart in the middle of a good and of a failing update; dismiss hiding a version and a newer one showing again (also across a core restart); a manual update replacing the snapshot and a manual rollback restoring it. Takes about 35 minutes per engine. It also logs `FINDING:` lines (podman and Docker `/system/df` volume size, snapshot tar contents). |
+| `tasmota` | no | The real Tasmota bridge run by hand (pairing approved by a user), then taken over by an install with its old client id, on podman and Docker, against fake Tasmota devices in a network namespace. Covers: the devices, their zone, label and favourite survive although the container starts with an empty store, also for a device that is off at the time; a manual scan finds that device; the device address setting reaches a routed network; settings the schema refuses do not unpair the old client; the old process cannot come back; SIGTERM gives exit code 0; no firewall ports. Takes about 20 minutes. |
 | `live` | yes | The real beta catalogue verifies with the built-in key; raw pull streams and pull progress against GHCR on both engines; the newest published Rako release pairs itself with the install token and connects. |
 
 ## Running
@@ -23,10 +24,12 @@ On a Linux build host with nix (flakes enabled) and KVM:
     nix build -L path:.#checks.x86_64-linux.offline
     nix build -L path:.#checks.x86_64-linux.pairing
     nix build -L path:.#checks.x86_64-linux.updates
+    nix build -L path:.#checks.x86_64-linux.tasmota
 
 `build-bins.sh` builds `woodhouse-core` and `whctl` from this repo,
-`whcatalogue` from `../woodhouse-sign` (override with `WOODHOUSE_SIGN_DIR`)
-and `woodhouse-rako` from `../woodhouse-rako` (`WOODHOUSE_RAKO_DIR`). The core
+`whcatalogue` from `../woodhouse-sign` (override with `WOODHOUSE_SIGN_DIR`),
+`woodhouse-rako` from `../woodhouse-rako` (`WOODHOUSE_RAKO_DIR`) and
+`woodhouse-tasmota` from `../woodhouse-tasmota` (`WOODHOUSE_TASMOTA_DIR`). The core
 binary embeds the web UI, so build it first if it has changed.
 
 `path:` is needed because `bin/` is git-ignored.
@@ -76,10 +79,12 @@ client at 1.0.0, whose ports the clash test client then collides with.
 
 - `flake.nix`: the VM, the test images (stand-in client, Rako) and the checks.
 - `common.py`: helpers, prepended to each script by the flake.
-- `offline.py`, `pairing.py`, `updates.py`, `live.py`: the test scripts; `webui.py`: the
+- `offline.py`, `pairing.py`, `updates.py`, `tasmota.py`, `live.py`: the test scripts; `webui.py`: the
   webui stage.
 - `rako-client.json`: copy of `woodhouse-rako/woodhouse-client.json`, used as
   the Rako image's `io.woodhouse.client` label and its catalogue manifest.
   Refresh it when Rako's manifest changes.
+- `tasmota-client.json`: the same for Tasmota, from
+  `woodhouse-tasmota/woodhouse-client.json`.
 - `fakeagent/`: the stand-in agent of the webui stage.
 - `build-bins.sh`: builds `bin/`.
