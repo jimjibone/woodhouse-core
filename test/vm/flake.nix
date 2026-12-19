@@ -168,6 +168,48 @@
         (v: m: pkgs.lib.nameValuePair "updclient-image-${v}" { source = mkUpdImage v m; })
         updVersions;
 
+      # The real Shelly bridge, packaged the same way, with avahi running as
+      # on woodhouse-os (nix/modules/network.nix) and fake devices.
+      shellyBin = pkgs.runCommand "woodhouse-shelly-bin" { } ''
+        install -D -m 0755 ${./bin/woodhouse-shelly} $out/bin/woodhouse-shelly
+      '';
+      shellyImage = pkgs.dockerTools.buildLayeredImage {
+        name = "woodhouse-shelly";
+        tag = "0.1.0";
+        extraCommands = ''
+          cp ${./bin/woodhouse-shelly} woodhouse-shelly
+          chmod 0755 woodhouse-shelly
+          mkdir -p data
+        '';
+        fakeRootCommands = ''
+          chown 65532:65532 data
+          chmod 0755 data
+        '';
+        config = {
+          Entrypoint = [ "/woodhouse-shelly" ];
+          Cmd = [ "--store" "/data" ];
+          User = "65532:65532";
+          Labels = { "io.woodhouse.client" = builtins.toJSON (builtins.fromJSON (builtins.readFile ./shelly-client.json)); };
+        };
+      };
+      shellyNode = { pkgs, ... }: {
+        imports = [ node ];
+        services.avahi = {
+          enable = true;
+          nssmdns4 = true;
+          publish = {
+            enable = true;
+            addresses = true;
+          };
+        };
+        environment.systemPackages = [ shellyBin pkgs.avahi ];
+        environment.etc = {
+          "shelly-image".source = shellyImage;
+          "shelly-client.json".source = ./shelly-client.json;
+          "fake-shelly.py".source = ./fake-shelly.py;
+        };
+      };
+
       bins = pkgs.runCommand "installer-test-bins" { } ''
         mkdir -p $out/bin
         cp ${./bin/woodhouse-core} $out/bin/woodhouse-core
@@ -263,6 +305,16 @@
         # Real Tasmota bridge run by hand, then taken over by an install; fake
         # devices; no internet.
         tasmota = mkTest "client-installer-tasmota" ./tasmota.py;
+        # Real Shelly bridge run by hand, then taken over by an install, with
+        # avahi on the host and fake mDNS devices; no internet.
+        shelly = pkgs.testers.runNixOSTest {
+          name = "client-installer-shelly";
+          globalTimeout = 3600;
+          skipTypeCheck = true;
+          skipLint = true;
+          nodes.machine = shellyNode;
+          testScript = script ./shelly.py;
+        };
         # In-place updates: auto update, approval, health rollback, restarts
         # mid-update, dismiss, manual rollback; no internet.
         updates = mkTestWith (4 * 3600) "client-installer-updates" ./updates.py;
