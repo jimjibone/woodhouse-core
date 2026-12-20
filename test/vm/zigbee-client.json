@@ -1,0 +1,61 @@
+{
+  "id": "woodhouse-zigbee",
+  "name": "Zigbee",
+  "kind": "bridge",
+  "description": "Bridge Zigbee devices into Woodhouse through an existing zigbee2mqtt, over its websocket or over MQTT. Does not talk to Zigbee hardware itself.",
+  "core_api": ">=2.0 <3",
+  "permissions": {
+    "network": "outbound",
+    "devices": [],
+    "ports": []
+  },
+  "config_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "mode": {
+        "title": "Connection mode",
+        "description": "How to reach zigbee2mqtt. The websocket is more complete and reliable; MQTT data depends on the zigbee2mqtt configuration.",
+        "type": "string",
+        "enum": ["websocket", "mqtt"],
+        "default": "websocket"
+      },
+      "websocket_address": {
+        "title": "zigbee2mqtt address",
+        "description": "Host and port of the zigbee2mqtt frontend, for example zigbee2mqtt.example:8080. Used in websocket mode.",
+        "type": "string",
+        "default": "localhost:8080"
+      },
+      "web_address": {
+        "title": "zigbee2mqtt web address",
+        "description": "Host and port of the zigbee2mqtt web UI as reached from your browser. Used for the device links in Woodhouse. Leave empty to use the zigbee2mqtt address.",
+        "type": "string"
+      },
+      "mqtt_server": {
+        "title": "MQTT broker",
+        "description": "URL of the MQTT broker, for example mqtt://broker.example:1883. Used in MQTT mode.",
+        "type": "string",
+        "default": "mqtt://localhost:1883"
+      },
+      "mqtt_topic": {
+        "title": "MQTT base topic",
+        "description": "The zigbee2mqtt base topic. Used in MQTT mode.",
+        "type": "string",
+        "default": "zigbee2mqtt"
+      },
+      "debug": {
+        "title": "Debug logging",
+        "description": "Log extra detail for troubleshooting.",
+        "type": "boolean",
+        "default": false
+      }
+    }
+  },
+  "companions": [],
+  "discover": {
+    "usb": [],
+    "mdns": [],
+    "ssdp": []
+  }
+}

@@ -210,6 +210,41 @@
         };
       };
 
+      # The real Zigbee bridge, packaged the same way, with a fake zigbee2mqtt
+      # on its own network. The client has the engine's default network
+      # (permission "outbound"), so it reaches the fake through the engine's NAT.
+      zigbeeBin = pkgs.runCommand "woodhouse-zigbee-bin" { } ''
+        install -D -m 0755 ${./bin/woodhouse-zigbee} $out/bin/woodhouse-zigbee
+      '';
+      zigbeeImage = pkgs.dockerTools.buildLayeredImage {
+        name = "woodhouse-zigbee";
+        tag = "0.1.0";
+        extraCommands = ''
+          cp ${./bin/woodhouse-zigbee} woodhouse-zigbee
+          chmod 0755 woodhouse-zigbee
+          mkdir -p data
+        '';
+        fakeRootCommands = ''
+          chown 65532:65532 data
+          chmod 0755 data
+        '';
+        config = {
+          Entrypoint = [ "/woodhouse-zigbee" ];
+          Cmd = [ "--store" "/data" ];
+          User = "65532:65532";
+          Labels = { "io.woodhouse.client" = builtins.toJSON (builtins.fromJSON (builtins.readFile ./zigbee-client.json)); };
+        };
+      };
+      zigbeeNode = { pkgs, ... }: {
+        imports = [ node ];
+        environment.systemPackages = [ zigbeeBin ];
+        environment.etc = {
+          "zigbee-image".source = zigbeeImage;
+          "zigbee-client.json".source = ./zigbee-client.json;
+          "fake-z2m.py".source = ./fake-z2m.py;
+        };
+      };
+
       bins = pkgs.runCommand "installer-test-bins" { } ''
         mkdir -p $out/bin
         cp ${./bin/woodhouse-core} $out/bin/woodhouse-core
@@ -314,6 +349,16 @@
           skipLint = true;
           nodes.machine = shellyNode;
           testScript = script ./shelly.py;
+        };
+        # Real Zigbee bridge run by hand, then taken over by an install on the
+        # engine's default network, against a fake zigbee2mqtt; no internet.
+        zigbee = pkgs.testers.runNixOSTest {
+          name = "client-installer-zigbee";
+          globalTimeout = 3600;
+          skipTypeCheck = true;
+          skipLint = true;
+          nodes.machine = zigbeeNode;
+          testScript = script ./zigbee.py;
         };
         # In-place updates: auto update, approval, health rollback, restarts
         # mid-update, dismiss, manual rollback; no internet.
