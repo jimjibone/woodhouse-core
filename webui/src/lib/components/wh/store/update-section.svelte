@@ -108,11 +108,21 @@
 		}
 	};
 
+	// The switch shows this, not the server's value directly: a failed save
+	// leaves the server's value unchanged, so nothing else would move the
+	// switch back. It follows the server again whenever that value changes.
+	let autoOn = $derived(u?.autoUpdate ?? false);
+	let savingAuto = $state(false);
+
 	const setAuto = async (enabled: boolean) => {
+		savingAuto = true;
 		try {
 			await InstallServiceClient.setAutoUpdate({ clientId: client.clientId, enabled });
 		} catch (err) {
+			autoOn = u?.autoUpdate ?? false;
 			toast.error('Could not change automatic updates', { description: errorMessage(err) });
+		} finally {
+			savingAuto = false;
 		}
 	};
 
@@ -283,8 +293,8 @@
 		</Field.Content>
 		<Switch
 			id="auto-update-{autoId}"
-			checked={u?.autoUpdate ?? false}
-			disabled={!canEdit || updating}
+			bind:checked={autoOn}
+			disabled={!canEdit || updating || savingAuto}
 			onCheckedChange={(v) => setAuto(v)}
 		/>
 	</Field.Field>
