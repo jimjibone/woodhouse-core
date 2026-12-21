@@ -363,6 +363,8 @@
         # In-place updates: auto update, approval, health rollback, restarts
         # mid-update, dismiss, manual rollback; no internet.
         updates = mkTestWith (4 * 3600) "client-installer-updates" ./updates.py;
+        # The OS update flow through core, against the fake agent.
+        osupdate = mkTest "client-installer-osupdate" ./osupdate.py;
         # Needs internet: run the driver outside the build sandbox
         # (nix build .#checks.x86_64-linux.live.driver; ./result/bin/nixos-test-driver).
         live = mkTest "client-installer-live" ./live.py;

@@ -2,6 +2,8 @@
 // local.AgentService on a unix socket, accepts every client firewall rule
 // except ports below 1024 (which it refuses, as the real agent refuses OS
 // ports), and writes each set it receives to a file, one JSON line per call.
+// It also plays the OS updater (updates.go), starting on a version with a
+// newer one to be found by a check.
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"time"
 
 	clientsapi "github.com/jimjibone/woodhouse-api/go/v2/clients"
 	localapi "github.com/jimjibone/woodhouse-api/go/v2/local"
@@ -19,7 +22,8 @@ import (
 
 type server struct {
 	localapi.UnimplementedAgentServiceServer
-	log *os.File
+	log     *os.File
+	updates *updater
 }
 
 func (s *server) SetClientFirewallRules(_ context.Context, req *clientsapi.SetClientFirewallRulesRequest) (*clientsapi.SetClientFirewallRulesResponse, error) {
@@ -39,7 +43,12 @@ func (s *server) SetClientFirewallRules(_ context.Context, req *clientsapi.SetCl
 func main() {
 	sock := flag.String("socket", "agent.sock", "unix socket to serve")
 	logPath := flag.String("log", "fakeagent.log", "file the received sets are appended to")
+	step := flag.Duration("update-step", 6*time.Second, "how long each stage of an OS update lasts")
+	holdReboot := flag.Bool("hold-reboot", false, "an install stops short of rebooting, leaving the version waiting for one")
 	flag.Parse()
+	if *step <= 0 {
+		log.Fatal("-update-step must be positive")
+	}
 	os.Remove(*sock)
 	lis, err := net.Listen("unix", *sock)
 	if err != nil {
@@ -50,6 +59,6 @@ func main() {
 		log.Fatal(err)
 	}
 	srv := grpc.NewServer()
-	localapi.RegisterAgentServiceServer(srv, &server{log: f})
+	localapi.RegisterAgentServiceServer(srv, &server{log: f, updates: newUpdater(*step, *holdReboot)})
 	log.Fatal(srv.Serve(lis))
 }

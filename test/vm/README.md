@@ -15,6 +15,7 @@ sockets live in `/run/user/900/woodhouse/clients/<id>/`.
 | `tasmota` | no | The real Tasmota bridge run by hand (pairing approved by a user), then taken over by an install with its old client id, on podman and Docker, against fake Tasmota devices in a network namespace. Covers: the devices, their zone, label and favourite survive although the container starts with an empty store, also for a device that is off at the time; a manual scan finds that device; the device address setting reaches a routed network; settings the schema refuses do not unpair the old client; the old process cannot come back; SIGTERM gives exit code 0; no firewall ports. Takes about 20 minutes. |
 | `shelly` | no | The real Shelly bridge run by hand, then taken over by an install with its old client id, on podman and Docker, with avahi running as on woodhouse-os and fake Shelly Plus Plug UK devices (`fake-shelly.py`: Gen 2 HTTP and WebSocket RPC, mDNS responder) in a network namespace. Covers: discovery by mDNS beside avahi, and avahi still browsing and resolving with the bridge running; the devices, their zone, label and favourite survive the takeover; a device that was off at the time is found again by mDNS; the debug setting; refused settings do not unpair the old client; the old process cannot come back; SIGTERM gives exit code 0; no firewall ports. Takes about 20 minutes. |
 | `zigbee` | no | The real Zigbee bridge run by hand, then taken over by an install with its old client id, on podman and Docker, against a fake zigbee2mqtt (`fake-z2m.py`: the frontend WebSocket at `/api` with a dimmable light and a plug) in a network namespace. The installed bridge has the engine's default network (permission `outbound`, not host) and reaches the fake through the engine's NAT. Covers: the devices (`zigbee` plus the IEEE address) online after pairing; their zone, label and favourite surviving the takeover; refused settings not unpairing the old client; a command from core (switch, brightness) reaching the fake and a change at the fake reaching core; the bridge reconnecting after the fake drops its WebSocket; the debug setting; the old process unable to come back; the container's network mode not host or none; SIGTERM giving exit code 0; no firewall ports. Takes about 20 minutes. |
+| `osupdate` | no | OS updates (SystemService) through core against `fakeagent`: a check finds a version, the install goes through downloading (with progress), installing, rebooting and trial to the new version, client updates held meanwhile; with `-hold-reboot` the version waits, installed, until a reboot. Also refusals (nothing to install, a second install) and the automatic-updates switch. |
 | `live` | yes | The real beta catalogue verifies with the built-in key; raw pull streams and pull progress against GHCR on both engines; the newest published Rako release pairs itself with the install token and connects. |
 
 ## Running
@@ -29,6 +30,7 @@ On a Linux build host with nix (flakes enabled) and KVM:
     nix build -L path:.#checks.x86_64-linux.tasmota
     nix build -L path:.#checks.x86_64-linux.shelly
     nix build -L path:.#checks.x86_64-linux.zigbee
+    nix build -L path:.#checks.x86_64-linux.osupdate
 
 `build-bins.sh` builds `woodhouse-core` and `whctl` from this repo,
 `whcatalogue` from `../woodhouse-sign` (override with `WOODHOUSE_SIGN_DIR`),
@@ -77,6 +79,8 @@ them again after an uninstall.
 stand-in for woodhouse-agent that accepts client firewall rules (refusing
 ports below 1024, as the real agent refuses OS ports) and appends each set it
 receives to `/tmp/fakeagent.log` (`agent-log` copies it to the shared dir).
+It also plays the OS updater: "Check" on the System page finds 2027.01.1 and
+"Install" goes through each phase to it, six seconds a stage.
 That shows the web UI's woodhouse-os wording; `self-managed` goes back to the
 rules-to-apply-by-hand view. `install-ports-old` installs the ports test
 client at 1.0.0, whose ports the clash test client then collides with.
@@ -85,7 +89,7 @@ client at 1.0.0, whose ports the clash test client then collides with.
 
 - `flake.nix`: the VM, the test images (stand-in client, Rako) and the checks.
 - `common.py`: helpers, prepended to each script by the flake.
-- `offline.py`, `pairing.py`, `updates.py`, `tasmota.py`, `shelly.py`, `zigbee.py`, `live.py`: the test scripts; `webui.py`: the
+- `offline.py`, `pairing.py`, `updates.py`, `tasmota.py`, `shelly.py`, `zigbee.py`, `osupdate.py`, `live.py`: the test scripts; `webui.py`: the
   webui stage.
 - `rako-client.json`: copy of `woodhouse-rako/woodhouse-client.json`, used as
   the Rako image's `io.woodhouse.client` label and its catalogue manifest.
@@ -97,5 +101,5 @@ client at 1.0.0, whose ports the clash test client then collides with.
 - `fake-shelly.py`: fake Shelly Plus devices for the `shelly` check.
 - `fake-z2m.py`: fake zigbee2mqtt (WebSocket and a test HTTP API) for the
   `zigbee` check.
-- `fakeagent/`: the stand-in agent of the webui stage.
+- `fakeagent/`: the stand-in agent of the webui stage and `osupdate`.
 - `build-bins.sh`: builds `bin/`.
