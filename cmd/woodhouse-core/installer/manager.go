@@ -8,9 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,12 +21,13 @@ import (
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/config"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/installer/engine"
 	"github.com/jimjibone/woodhouse-core/cmd/woodhouse-core/internal/pairtoken"
+	wcat "github.com/woodhouseio/woodhouse-sign/catalogue"
 	"github.com/woodhouseio/woodhouse-sign/sign"
 )
 
 // CoreAPIVersion is the client API version this core serves, matched against
 // each client's core_api constraint. Bump it with the client API.
-const CoreAPIVersion = "2.0.0"
+const CoreAPIVersion = "2.1.0"
 
 const (
 	// watchHeartbeat is how long WatchInstalled is quiet before it sends a
@@ -161,8 +165,30 @@ type Manager struct {
 
 // clientStatus is what is only known in memory.
 type clientStatus struct {
+	// pulling and err are of the client's own container.
 	pulling bool
 	err     string
+	// companions are by companion id.
+	companions map[string]companionStatus
+}
+
+type companionStatus struct {
+	pulling bool
+	err     string
+}
+
+// message is the error reported for the client: its own and its companions'.
+func (s clientStatus) message() string {
+	var parts []string
+	if s.err != "" {
+		parts = append(parts, s.err)
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.companions)) {
+		if e := s.companions[id].err; e != "" {
+			parts = append(parts, "companion "+id+": "+e)
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 // New loads the desired state and the cached catalogue. It does no network
@@ -526,7 +552,9 @@ func (m *Manager) statusOf(id string) clientStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if st := m.status[id]; st != nil {
-		return *st
+		out := *st
+		out.companions = maps.Clone(st.companions)
+		return out
 	}
 	return clientStatus{}
 }
@@ -560,7 +588,7 @@ func (m *Manager) ReconcileAll(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		m.reconcileClient(ctx, eng, info, c, false)
+		m.reconcileClient(ctx, eng, info, c, false, "")
 	}
 	m.removeStrays(ctx, eng, want)
 }
@@ -568,12 +596,21 @@ func (m *Manager) ReconcileAll(ctx context.Context) {
 // reconcileOne reconciles one client. With restart, a running container is
 // restarted.
 func (m *Manager) reconcileOne(ctx context.Context, id string, restart bool) error {
+	return m.reconcile(ctx, id, restart, "")
+}
+
+// reconcile is reconcileOne, or with only set, of that companion alone.
+func (m *Manager) reconcile(ctx context.Context, id string, restart bool, only string) error {
 	m.reconcileMu.Lock()
 	defer m.reconcileMu.Unlock()
-	return m.reconcileOneLocked(ctx, id, restart)
+	return m.reconcileLocked(ctx, id, restart, only)
 }
 
 func (m *Manager) reconcileOneLocked(ctx context.Context, id string, restart bool) error {
+	return m.reconcileLocked(ctx, id, restart, "")
+}
+
+func (m *Manager) reconcileLocked(ctx context.Context, id string, restart bool, only string) error {
 	eng, info, err := m.requireEngine(ctx)
 	if err != nil {
 		return err
@@ -582,7 +619,7 @@ func (m *Manager) reconcileOneLocked(ctx context.Context, id string, restart boo
 	if c == nil {
 		return nil
 	}
-	return m.reconcileClient(ctx, eng, info, c, restart)
+	return m.reconcileClient(ctx, eng, info, c, restart, only)
 }
 
 // reconcileAsync reconciles one client in the background, for changes that
@@ -595,59 +632,141 @@ func (m *Manager) reconcileAsync(id string) {
 	}()
 }
 
-func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) error {
-	// The reconcile may have started, stopped or recreated the container.
+// reconcileClient reconciles a client and its enabled companions, or with
+// only set, that companion alone. Each succeeds or fails by itself: a
+// companion that cannot be made does not hold back the client.
+func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool, only string) error {
+	// The reconcile may have started, stopped or recreated containers.
 	defer m.changed()
-	// The container mounts the runtime dir, so it comes first.
-	waiting, err := false, m.reconcileRuntime(c)
-	if err == nil {
-		waiting, err = m.doReconcileClient(ctx, eng, info, c, restart)
+	if c.Update.ownsContainer() {
+		// The update owns the containers until it switches the state.
+		if only != "" {
+			return nil
+		}
+		err := m.reconcileRuntime(c)
+		m.setError(c.ClientID, err)
+		if err != nil && ctx.Err() == nil {
+			log.Warnf("installer: %s: %s", c.ClientID, err)
+		}
+		return err
 	}
-	if waiting {
-		// The pull owns the status until it ends.
-		return nil
+	// A config that cannot be read fails the client below, and leaves the
+	// companions as they are.
+	companions, cerr := c.Manifest.EnabledCompanions(c.ConfigJSON)
+	var netErr error
+	if cerr == nil {
+		var created bool
+		created, netErr = m.prepareCompanions(ctx, eng, c, companions)
+		if created {
+			// The client's container was removed with the old network.
+			only = ""
+		}
 	}
-	m.mu.Lock()
-	m.statusLocked(c.ClientID).pulling = m.pullingLocked(c.ClientID)
-	m.mu.Unlock()
-	m.setError(c.ClientID, err)
-	if err != nil && ctx.Err() == nil {
-		log.Warnf("installer: %s: %s", c.ClientID, err)
+
+	var clientErr error
+	var companionErrs []error
+	client := func() {
+		if only != "" {
+			return
+		}
+		// The container mounts the runtime dir, so it comes first.
+		waiting, err := false, m.reconcileRuntime(c)
+		if err == nil {
+			waiting, err = m.reconcileContainer(ctx, eng, info, c, m.clientSpec(c, info), restart)
+		}
+		if waiting {
+			// The pull owns the status until it ends.
+			return
+		}
+		if err == nil && cerr == nil && len(companions) == 0 {
+			err = m.removeNetwork(ctx, eng, c.ClientID)
+		}
+		clientErr = errors.Join(netErr, err)
+		m.mu.Lock()
+		m.statusLocked(c.ClientID).pulling = m.pullingLocked(waiter{client: c.ClientID})
+		m.mu.Unlock()
+		m.setError(c.ClientID, clientErr)
+		if clientErr != nil && ctx.Err() == nil {
+			log.Warnf("installer: %s: %s", c.ClientID, clientErr)
+		}
 	}
-	return err
+	helpers := func() {
+		for i := range companions {
+			comp := &companions[i]
+			if only != "" && only != comp.ID {
+				continue
+			}
+			waiting, err := m.reconcileContainer(ctx, eng, info, c, m.companionSpec(c, comp, info), restart)
+			if waiting {
+				continue
+			}
+			m.setCompanionStatus(c.ClientID, comp.ID, err)
+			if err != nil {
+				companionErrs = append(companionErrs, fmt.Errorf("companion %s: %w", comp.ID, err))
+				if ctx.Err() == nil {
+					log.Warnf("installer: %s: companion %s: %s", c.ClientID, comp.ID, err)
+				}
+			}
+		}
+	}
+	// Companions start after their client, which they talk to, and stop
+	// before it.
+	if c.DesiredRunning {
+		client()
+		helpers()
+	} else {
+		helpers()
+		client()
+	}
+	return errors.Join(append([]error{clientErr}, companionErrs...)...)
 }
 
-// pullingLocked reports whether a pull is in flight for the client. The
+// pullingLocked reports whether a pull is in flight for the container. The
 // caller holds mu.
-func (m *Manager) pullingLocked(id string) bool {
+func (m *Manager) pullingLocked(w waiter) bool {
 	for _, p := range m.pulls {
-		if p.waiting[id] {
+		if p.waiting[w] {
 			return true
 		}
 	}
 	return false
 }
 
-// startPull makes the client wait for the image, pulling it in the
+// setPullingLocked records whether the container is waiting for a pull. The
+// caller holds mu.
+func (m *Manager) setPullingLocked(w waiter, pulling bool) {
+	st := m.statusLocked(w.client)
+	if w.companion == "" {
+		st.pulling = pulling
+		return
+	}
+	cs := st.companions[w.companion]
+	cs.pulling = pulling
+	if st.companions == nil {
+		st.companions = map[string]companionStatus{}
+	}
+	st.companions[w.companion] = cs
+}
+
+// startPull makes the container wait for the image, pulling it in the
 // background if no pull of it is in flight. It never holds reconcileMu.
-func (m *Manager) startPull(eng engine.Engine, c *InstalledState) {
-	ref := c.Image
+func (m *Manager) startPull(eng engine.Engine, w waiter, ref string, layers []wcat.ImageLayer) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.statusLocked(c.ClientID).pulling = true
+	m.setPullingLocked(w, true)
 	if p, ok := m.pulls[ref]; ok {
-		p.waiting[c.ClientID] = true
+		p.waiting[w] = true
 		return
 	}
 	if m.bg.Err() != nil {
-		m.statusLocked(c.ClientID).pulling = false
+		m.setPullingLocked(w, false)
 		return
 	}
 	ctx, cancel := context.WithCancel(m.bg)
 	p := &pull{
-		waiting: map[string]bool{c.ClientID: true},
+		waiting: map[waiter]bool{w: true},
 		cancel:  cancel,
-		prog:    newPullProgress(c.Layers),
+		prog:    newPullProgress(layers),
 	}
 	p.stall = time.AfterFunc(m.stallTimeout, func() {
 		m.mu.Lock()
@@ -675,7 +794,22 @@ func (m *Manager) pullEvent(ref string, p *pull, ev engine.PullEvent) {
 	}
 }
 
-// pull pulls an image, then reconciles or fails the clients waiting for it.
+// wantsLocked reports whether the waiting container still runs ref. The
+// caller holds mu.
+func (m *Manager) wantsLocked(w waiter, ref string) bool {
+	c, ok := m.state.Clients[w.client]
+	if !ok {
+		return false
+	}
+	if w.companion == "" {
+		return c.Image == ref
+	}
+	comp := enabledCompanion(c, w.companion)
+	return comp != nil && comp.Image == ref
+}
+
+// pull pulls an image, then reconciles or fails the containers waiting for
+// it.
 func (m *Manager) pull(ctx context.Context, eng engine.Engine, ref string, p *pull) {
 	defer m.wg.Done()
 	err := eng.PullImage(ctx, ref, func(ev engine.PullEvent) { m.pullEvent(ref, p, ev) })
@@ -683,29 +817,28 @@ func (m *Manager) pull(ctx context.Context, eng engine.Engine, ref string, p *pu
 	p.cancel()
 
 	m.mu.Lock()
-	waiting := p.waiting
 	delete(m.pulls, ref)
 	if p.stalled && err != nil {
 		err = fmt.Errorf("pull stalled: no progress for %s", m.stallTimeout)
 	}
-	var ids []string
-	for id := range waiting {
-		ids = append(ids, id)
-	}
-	if err != nil {
-		for _, id := range ids {
-			c, ok := m.state.Clients[id]
-			if !ok || c.Image != ref {
-				continue
-			}
-			st := m.statusLocked(id)
-			st.pulling = m.pullingLocked(id)
+	var wanted []waiter
+	for w := range p.waiting {
+		if !m.wantsLocked(w, ref) {
+			continue
+		}
+		wanted = append(wanted, w)
+		m.setPullingLocked(w, m.pullingLocked(w))
+		if err == nil {
+			continue
+		}
+		st := m.statusLocked(w.client)
+		if w.companion == "" {
 			st.err = err.Error()
+			continue
 		}
-	} else {
-		for _, id := range ids {
-			m.statusLocked(id).pulling = m.pullingLocked(id)
-		}
+		cs := st.companions[w.companion]
+		cs.err = err.Error()
+		st.companions[w.companion] = cs
 	}
 	m.mu.Unlock()
 
@@ -715,8 +848,10 @@ func (m *Manager) pull(ctx context.Context, eng engine.Engine, ref string, p *pu
 		}
 		return
 	}
-	for _, id := range ids {
-		_ = m.reconcileOne(m.bg, id, false)
+	// A client's reconcile covers its companions. A companion's pull must
+	// not touch the client, or its error would be lost.
+	for _, w := range wanted {
+		_ = m.reconcile(m.bg, w.client, false, w.companion)
 	}
 }
 
@@ -733,24 +868,33 @@ func isStartable(state string) bool {
 	return false
 }
 
-// doReconcileClient reconciles one client. waiting is true if it started or
-// joined an image pull; the client is reconciled again when that ends.
-func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool) (waiting bool, err error) {
-	if c.Update.ownsContainer() {
-		// The update owns the container until it switches the state.
-		return false, nil
-	}
-	list, err := eng.ListContainers(ctx, []string{
-		labelInstance + "=" + m.instanceID,
-		labelClient + "=" + c.ClientID,
-	})
+// containerSpec is a container reconcile keeps: a client's, or one of its
+// companions'.
+type containerSpec struct {
+	companion string // Empty for the client.
+	image     string
+	layers    []wcat.ImageLayer
+	req       engine.CreateRequest
+	// err is why the container cannot be made.
+	err error
+}
+
+func (m *Manager) clientSpec(c *InstalledState, info engine.Info) containerSpec {
+	req, err := m.buildCreate(c, info)
+	return containerSpec{image: c.Image, layers: c.Layers, req: req, err: err}
+}
+
+// reconcileContainer reconciles one container. waiting is true if it started
+// or joined an image pull; it is reconciled again when that ends.
+func (m *Manager) reconcileContainer(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, spec containerSpec, restart bool) (waiting bool, err error) {
+	all, err := m.clientContainers(ctx, eng, c.ClientID)
 	if err != nil {
 		return false, fmt.Errorf("list containers: %w", err)
 	}
-	want, err := m.buildCreate(c, info)
-	if err != nil {
-		// A client that cannot be built (say, its device is unplugged) can
-		// still be stopped.
+	list := containersOf(all, spec.companion)
+	if spec.err != nil {
+		// A container that cannot be built (say, its device is unplugged)
+		// can still be stopped.
 		if !c.DesiredRunning {
 			for _, it := range list {
 				if isUp(it.State) {
@@ -760,15 +904,15 @@ func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info
 				}
 			}
 		}
-		return false, err
+		return false, spec.err
 	}
 
 	// Keep one container with the current image and spec, preferring one
 	// that is up; everything else is stale or a duplicate.
-	hash := want.Labels[labelConfigHash]
+	hash := spec.req.Labels[labelConfigHash]
 	keep := -1
 	for i, it := range list {
-		if it.Labels[labelImage] != c.Image || it.Labels[labelConfigHash] != hash {
+		if it.Labels[labelImage] != spec.image || it.Labels[labelConfigHash] != hash {
 			continue
 		}
 		if keep < 0 || (isUp(it.State) && !isUp(list[keep].State)) {
@@ -778,12 +922,12 @@ func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info
 
 	if keep < 0 {
 		// Old containers stay until the new image is here.
-		ready, err := m.imageReady(ctx, eng, info, c)
+		ready, err := m.imageReady(ctx, eng, info, spec.image)
 		if err != nil {
 			return false, err
 		}
 		if !ready {
-			m.startPull(eng, c)
+			m.startPull(eng, waiter{c.ClientID, spec.companion}, spec.image, spec.layers)
 			return true, nil
 		}
 	}
@@ -796,7 +940,7 @@ func (m *Manager) doReconcileClient(ctx context.Context, eng engine.Engine, info
 	}
 
 	if keep < 0 {
-		return false, m.createContainer(ctx, eng, c, want)
+		return false, m.createContainer(ctx, eng, c, spec)
 	}
 	adopted := list[keep]
 	up := isUp(adopted.State)
@@ -826,17 +970,12 @@ func removeContainer(ctx context.Context, eng engine.Engine, id string) error {
 	return nil
 }
 
-func (m *Manager) createContainer(ctx context.Context, eng engine.Engine, c *InstalledState, req engine.CreateRequest) error {
-	volume := volumeName(m.instanceID, c.ClientID)
-	err := eng.CreateVolume(ctx, volume, map[string]string{
-		labelInstance: m.instanceID,
-		labelClient:   c.ClientID,
-		labelRole:     roleData,
-	})
-	if err != nil {
+func (m *Manager) createContainer(ctx context.Context, eng engine.Engine, c *InstalledState, spec containerSpec) error {
+	volume := m.dataVolumeName(c.ClientID, spec.companion)
+	if err := eng.CreateVolume(ctx, volume, m.labels(c.ClientID, spec.companion, roleData)); err != nil {
 		return fmt.Errorf("create volume: %w", err)
 	}
-	id, err := eng.CreateContainer(ctx, containerName(m.instanceID, c.ClientID), req)
+	id, err := eng.CreateContainer(ctx, m.unitName(c.ClientID, spec.companion), spec.req)
 	if err != nil {
 		return fmt.Errorf("create container: %w", err)
 	}
@@ -850,8 +989,8 @@ func (m *Manager) createContainer(ctx context.Context, eng engine.Engine, c *Ins
 
 // imageReady reports whether the engine has the image. If it does, it checks
 // that it is the pinned digest, built for this machine.
-func (m *Manager) imageReady(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState) (bool, error) {
-	img, err := eng.InspectImage(ctx, c.Image)
+func (m *Manager) imageReady(ctx context.Context, eng engine.Engine, info engine.Info, ref string) (bool, error) {
+	img, err := eng.InspectImage(ctx, ref)
 	if errors.Is(err, engine.ErrNotFound) {
 		return false, nil
 	}
@@ -860,22 +999,22 @@ func (m *Manager) imageReady(ctx context.Context, eng engine.Engine, info engine
 	}
 	found := false
 	for _, d := range img.RepoDigests {
-		if d == c.Image {
+		if d == ref {
 			found = true
 		}
 	}
 	if !found {
-		return false, fmt.Errorf("image %s does not carry the pinned digest (has %v)", c.Image, img.RepoDigests)
+		return false, fmt.Errorf("image %s does not carry the pinned digest (has %v)", ref, img.RepoDigests)
 	}
 	if info.Arch != "" && img.Architecture != info.Arch {
-		return false, fmt.Errorf("image %s is built for %s, the engine runs %s", c.Image, img.Architecture, info.Arch)
+		return false, fmt.Errorf("image %s is built for %s, the engine runs %s", ref, img.Architecture, info.Arch)
 	}
 	return true, nil
 }
 
-// removeStrays removes containers made by this core for clients that are no
-// longer installed. Their volumes are kept. Containers without this core's
-// instance label are never touched.
+// removeStrays removes containers and networks made by this core for clients
+// that are no longer installed. Their volumes are kept. Containers without
+// this core's instance label are never touched.
 func (m *Manager) removeStrays(ctx context.Context, eng engine.Engine, want map[string]*InstalledState) {
 	list, err := eng.ListContainers(ctx, []string{labelInstance + "=" + m.instanceID})
 	if err != nil {
@@ -893,9 +1032,11 @@ func (m *Manager) removeStrays(ctx context.Context, eng engine.Engine, want map[
 			log.Warnf("installer: %s", err)
 		}
 	}
+	m.removeStrayNetworks(ctx, eng, want)
 }
 
-// clientContainers lists the containers made for a client.
+// clientContainers lists the containers made for a client, its companions'
+// included; see containersOf.
 func (m *Manager) clientContainers(ctx context.Context, eng engine.Engine, clientID string) ([]engine.ContainerSummary, error) {
 	return eng.ListContainers(ctx, []string{
 		labelInstance + "=" + m.instanceID,

@@ -24,19 +24,22 @@ import (
 // restart or power cut at any step resumes it instead of leaving a half
 // state:
 //
-//	pull      pull the new image; the old container keeps running
-//	stop      stop the container (no reconcile touches it from here on)
-//	snapshot  copy /data aside; then, in one saved change, record the old
-//	          version as Previous and the new one as the desired state
-//	health    the container is recreated on the new digest; it must connect
-//	          to core and stay connected, without restarting
+//	pull      pull the new images; the old containers keep running
+//	stop      stop the companions, then the client (no reconcile touches
+//	          them from here on)
+//	snapshot  copy /data of the client and of every companion volume aside;
+//	          then, in one saved change, record the old version as Previous
+//	          and the new one as the desired state
+//	health    the containers are recreated on the new digests; the client
+//	          must connect to core and stay connected, and it and the enabled
+//	          companions stay up, without restarting
 //
 // A failed health check turns the op into a rollback, which restores the
-// snapshot into a fresh volume and then, in one saved change, the previous
-// version's state. Every step can be repeated, so a restart repeats the
-// saved one. A failure before the state is switched (the pull, the stop,
-// the snapshot) abandons the update and lets reconcile restart the old
-// container.
+// snapshots into fresh volumes and then, in one saved change, the previous
+// version's state. A volume the failed update made is left alone. Every step
+// can be repeated, so a restart repeats the saved one. A failure before the
+// state is switched (the pull, the stop, the snapshot) abandons the update
+// and lets reconcile restart the old containers.
 
 // updateOptions are the update settings of the config, parsed.
 type updateOptions struct {
@@ -188,16 +191,35 @@ func sameDeviceKinds(a, b []wcat.Device) bool {
 	return true
 }
 
+// onlyEnabled drops the companions the config turns off, which ask for
+// nothing. With a config that cannot be read they all stay.
+func onlyEnabled(manifest wcat.ClientManifest, configJSON string) wcat.ClientManifest {
+	if enabled, err := manifest.EnabledCompanions(configJSON); err == nil {
+		manifest.Companions = enabled
+	}
+	return manifest
+}
+
 // assess compares the installed client with a candidate version.
 func (m *Manager) assess(c *InstalledState, cand *wcat.ClientVersion) updateEval {
 	ev := updateEval{cand: cand}
-	ev.growth = wcat.PermissionGrowth(c.Manifest, cand.Manifest)
+	next := onlyEnabled(cand.Manifest, c.ConfigJSON)
+	ev.growth = wcat.PermissionGrowth(onlyEnabled(c.Manifest, c.ConfigJSON), next)
 	ev.reasons = append(ev.reasons, ev.growth...)
 	if !sameDeviceKinds(c.Manifest.Permissions.Devices, cand.Manifest.Permissions.Devices) {
 		ev.needsPaths = true
 		// A new kind is already in the growth; this covers a changed count.
 		if len(ev.growth) == 0 || !strings.Contains(strings.Join(ev.growth, "\n"), "new device") {
 			ev.reasons = append(ev.reasons, "device permissions changed: device paths are needed")
+		}
+	}
+	companions, _ := cand.Manifest.EnabledCompanions(c.ConfigJSON)
+	for _, comp := range companions {
+		for _, d := range comp.Permissions.Devices {
+			if c.CompanionDevices[comp.ID][d.Kind] == "" {
+				ev.needsPaths = true
+				ev.reasons = append(ev.reasons, fmt.Sprintf("companion %s needs a path for its %s device", comp.ID, d.Kind))
+			}
 		}
 	}
 	if _, err := validateConfig(&cand.Manifest, c.ConfigJSON); err != nil {
@@ -402,7 +424,7 @@ func (m *Manager) startAuto(ctx context.Context, c *InstalledState, ev updateEva
 		}
 		return false
 	}
-	target := targetFor(ev.cand, info, c.ConfigJSON, c.DevicePaths)
+	target := targetFor(ev.cand, info, c.ConfigJSON, c.DevicePaths, c.CompanionDevices)
 	if err := m.beginUpdate(c.ClientID, target, true, false); err != nil {
 		log.Warnf("installer: %s: cannot start the update: %s", c.ClientID, err)
 		return false
@@ -412,7 +434,7 @@ func (m *Manager) startAuto(ctx context.Context, c *InstalledState, ev updateEva
 }
 
 // targetFor is the update target for a catalogue version.
-func targetFor(v *wcat.ClientVersion, info engine.Info, configJSON string, devices []string) UpdateTarget {
+func targetFor(v *wcat.ClientVersion, info engine.Info, configJSON string, devices []string, companionDevices map[string]map[string]string) UpdateTarget {
 	return UpdateTarget{
 		Version:     v.Version,
 		Image:       v.Image,
@@ -420,6 +442,8 @@ func targetFor(v *wcat.ClientVersion, info engine.Info, configJSON string, devic
 		Layers:      append([]wcat.ImageLayer(nil), v.Layers["linux/"+info.Arch]...),
 		ConfigJSON:  configJSON,
 		DevicePaths: append([]string(nil), devices...),
+
+		CompanionDevices: cloneDevices(companionDevices),
 	}
 }
 
@@ -701,23 +725,55 @@ func (m *Manager) abandonUpdate(ctx context.Context, c *InstalledState, err erro
 	})
 }
 
-// stepPull pulls the new image. The old container keeps running.
+// stepPull pulls the new images: the client's, and those of the companions
+// the new settings enable. The old containers keep running.
 func (m *Manager) stepPull(ctx context.Context, c *InstalledState) error {
 	eng, info, err := m.requireEngine(ctx)
 	if err != nil {
 		return err
 	}
-	t := &c.Update.Target
-	probe := &InstalledState{ClientID: c.ClientID, Image: t.Image}
-	if ready, err := m.imageReady(ctx, eng, info, probe); err != nil {
+	id, t := c.ClientID, &c.Update.Target
+	companions, err := t.Manifest.EnabledCompanions(t.ConfigJSON)
+	if err != nil {
 		return err
-	} else if ready {
-		return nil
 	}
+	defer func() {
+		m.mu.Lock()
+		delete(m.updPulls, id)
+		m.mu.Unlock()
+		m.changed()
+	}()
+	ready, err := m.imageReady(ctx, eng, info, t.Image)
+	if err != nil {
+		return err
+	}
+	if !ready {
+		// Only the client's image reports progress.
+		p := &pull{prog: newPullProgress(t.Layers)}
+		m.mu.Lock()
+		m.updPulls[id] = p
+		m.mu.Unlock()
+		m.changed()
+		if err := m.pullForUpdate(ctx, eng, info, t.Image, p); err != nil {
+			return err
+		}
+	}
+	for _, comp := range companions {
+		ready, err := m.imageReady(ctx, eng, info, comp.Image)
+		if err == nil && !ready {
+			err = m.pullForUpdate(ctx, eng, info, comp.Image, &pull{prog: newPullProgress(nil)})
+		}
+		if err != nil {
+			return fmt.Errorf("companion %s: %w", comp.ID, err)
+		}
+	}
+	return nil
+}
 
+// pullForUpdate pulls one image of an update and checks it.
+func (m *Manager) pullForUpdate(ctx context.Context, eng engine.Engine, info engine.Info, ref string, p *pull) error {
 	pctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	p := &pull{waiting: map[string]bool{c.ClientID: true}, cancel: cancel, prog: newPullProgress(t.Layers)}
 	p.stall = time.AfterFunc(m.stallTimeout, func() {
 		m.mu.Lock()
 		p.stalled = true
@@ -725,18 +781,8 @@ func (m *Manager) stepPull(ctx context.Context, c *InstalledState) error {
 		cancel()
 	})
 	defer p.stall.Stop()
-	m.mu.Lock()
-	m.updPulls[c.ClientID] = p
-	m.mu.Unlock()
-	m.changed()
-	defer func() {
-		m.mu.Lock()
-		delete(m.updPulls, c.ClientID)
-		m.mu.Unlock()
-		m.changed()
-	}()
 
-	err = eng.PullImage(pctx, t.Image, func(ev engine.PullEvent) {
+	err := eng.PullImage(pctx, ref, func(ev engine.PullEvent) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if p.prog.add(ev, m.now()) {
@@ -753,12 +799,12 @@ func (m *Manager) stepPull(ctx context.Context, c *InstalledState) error {
 		}
 		return err
 	}
-	ready, err := m.imageReady(ctx, eng, info, probe)
+	ready, err := m.imageReady(ctx, eng, info, ref)
 	if err != nil {
 		return err
 	}
 	if !ready {
-		return fmt.Errorf("image %s is missing after the pull", t.Image)
+		return fmt.Errorf("image %s is missing after the pull", ref)
 	}
 	return nil
 }
@@ -770,7 +816,8 @@ func (m *Manager) updatePull(id string) *pull {
 	return m.updPulls[id]
 }
 
-// stepStop stops the container and waits for core to see the client leave.
+// stepStop stops the containers, companions first, and waits for core to see
+// the client leave.
 func (m *Manager) stepStop(ctx context.Context, c *InstalledState) error {
 	eng, _, err := m.requireEngine(ctx)
 	if err != nil {
@@ -780,7 +827,7 @@ func (m *Manager) stepStop(ctx context.Context, c *InstalledState) error {
 	if err != nil {
 		return fmt.Errorf("list containers: %w", err)
 	}
-	for _, it := range list {
+	for _, it := range companionsFirst(list) {
 		if isUp(it.State) {
 			if err := eng.StopContainer(ctx, it.ID, stopTimeoutSeconds); err != nil && !errors.Is(err, engine.ErrNotFound) {
 				return fmt.Errorf("stop: %w", err)
@@ -805,12 +852,13 @@ func (m *Manager) stepStop(ctx context.Context, c *InstalledState) error {
 func (m *Manager) stepSnapshot(ctx context.Context, c *InstalledState) error {
 	id, op := c.ClientID, c.Update
 	snapshotted := !op.NoSnapshot
+	var companions []string
 	if snapshotted {
 		eng, _, err := m.requireEngine(ctx)
 		if err != nil {
 			return err
 		}
-		if err := m.takeSnapshot(ctx, eng, c); err != nil {
+		if companions, err = m.takeSnapshots(ctx, eng, c); err != nil {
 			return err
 		}
 	}
@@ -819,18 +867,22 @@ func (m *Manager) stepSnapshot(ctx context.Context, c *InstalledState) error {
 		return err
 	}
 	if snapshotted {
-		if err := os.Rename(m.snapshotPath(id)+".new", m.snapshotPath(id)); err != nil {
-			return fmt.Errorf("keep snapshot: %w", err)
+		m.removeSnapshotFiles(id, ".tar")
+		for _, comp := range append([]string{""}, companions...) {
+			path := m.snapshotPath(id, comp)
+			if err := os.Rename(path+".new", path); err != nil {
+				return fmt.Errorf("keep snapshot: %w", err)
+			}
 		}
 	} else {
 		m.removeSnapshot(id)
 	}
-	return m.switchTo(ctx, id, snapshotted)
+	return m.switchTo(ctx, id, snapshotted, companions)
 }
 
 // switchTo records the old version as Previous and the target as the
 // desired state, in one saved change, then recreates the container.
-func (m *Manager) switchTo(ctx context.Context, id string, snapshotted bool) error {
+func (m *Manager) switchTo(ctx context.Context, id string, snapshotted bool, companions []string) error {
 	m.reconcileMu.Lock()
 	defer m.reconcileMu.Unlock()
 	cur := m.installed(id)
@@ -847,6 +899,7 @@ func (m *Manager) switchTo(ctx context.Context, id string, snapshotted bool) err
 		prev := &PreviousState{
 			Version: c.Version, Image: c.Image, Manifest: c.Manifest, Layers: c.Layers,
 			ConfigJSON: c.ConfigJSON, DevicePaths: c.DevicePaths,
+			CompanionDevices: c.CompanionDevices, CompanionSnapshots: companions,
 		}
 		if snapshotted {
 			prev.SnapshotAt = m.now()
@@ -856,6 +909,7 @@ func (m *Manager) switchTo(ctx context.Context, id string, snapshotted bool) err
 		c.Version, c.Image, c.Manifest, c.Layers = t.Version, t.Image, t.Manifest, t.Layers
 		c.Name, c.Kind = t.Manifest.Name, t.Manifest.Kind
 		c.ConfigJSON, c.DevicePaths = t.ConfigJSON, t.DevicePaths
+		c.CompanionDevices = t.CompanionDevices
 		c.Update.Step = stepHealth
 	})
 	if err != nil {
@@ -886,6 +940,11 @@ func (m *Manager) stepHealth(ctx context.Context, c *InstalledState) error {
 // connect timeout, then stays connected for the stable time, and its
 // container does not restart.
 //
+// With companions, the stable time starts once the client is connected and
+// every enabled companion is running, which the connect timeout covers too.
+// Until then a companion may restart, as it may be waiting for its client;
+// from then on it must keep running.
+//
 // While the OS holds clients (it is being updated, and with it the machine
 // may stop or reboot) the check waits: its clock does not run, and a
 // disconnect or a container that stopped or restarted does not fail it.
@@ -897,11 +956,17 @@ func (m *Manager) waitHealthy(ctx context.Context, c *InstalledState) error {
 	if err != nil {
 		return err
 	}
+	companions, err := c.Manifest.EnabledCompanions(c.ConfigJSON)
+	if err != nil {
+		return err
+	}
 	var (
 		start       = time.Now()
 		connectedAt time.Time
+		upAt        time.Time // When the stable time started.
 		baseline    = -1
-		frozen      time.Duration // Total time spent held.
+		baselines   map[string]int // Restart counts of the companions at upAt.
+		frozen      time.Duration  // Total time spent held.
 		heldSince   time.Time
 		ignoreHold  bool
 	)
@@ -923,6 +988,7 @@ func (m *Manager) waitHealthy(ctx context.Context, c *InstalledState) error {
 			heldSince = time.Time{}
 			// Starts afresh.
 			start, connectedAt, baseline = now, time.Time{}, -1
+			upAt, baselines = time.Time{}, nil
 			log.Infof("installer: %s: the health check goes on", c.ClientID)
 		}
 		if heldSince.IsZero() {
@@ -938,7 +1004,26 @@ func (m *Manager) waitHealthy(ctx context.Context, c *InstalledState) error {
 			case !connectedAt.IsZero() && !online:
 				return errors.New("the client disconnected from core again")
 			}
-			if !connectedAt.IsZero() && now.Sub(connectedAt) >= m.upd.stableTime {
+			restarts, down, err := m.checkCompanionContainers(ctx, eng, c, companions)
+			if err != nil {
+				return err
+			}
+			switch {
+			case !upAt.IsZero():
+				if down != nil {
+					return down
+				}
+				for _, comp := range companions {
+					if restarts[comp.ID] > baselines[comp.ID] {
+						return fmt.Errorf("companion %s: the container restarted", comp.ID)
+					}
+				}
+			case !connectedAt.IsZero() && down == nil:
+				upAt, baselines = now, restarts
+			case !connectedAt.IsZero() && now.Sub(start) >= m.upd.connectTimeout:
+				return fmt.Errorf("not up within %s: %w", m.upd.connectTimeout, down)
+			}
+			if !upAt.IsZero() && now.Sub(upAt) >= m.upd.stableTime {
 				return nil
 			}
 		}
@@ -948,6 +1033,55 @@ func (m *Manager) waitHealthy(ctx context.Context, c *InstalledState) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// checkCompanionContainers looks at the companions' containers. down says
+// which are not running, or nil; restarts are the counts of those that are.
+func (m *Manager) checkCompanionContainers(ctx context.Context, eng engine.Engine, c *InstalledState, companions []wcat.Companion) (restarts map[string]int, down, err error) {
+	if len(companions) == 0 {
+		return nil, nil, nil
+	}
+	list, err := m.clientContainers(ctx, eng, c.ClientID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		return nil, nil, fmt.Errorf("list containers: %w", err)
+	}
+	restarts = map[string]int{}
+	var problems []string
+	for _, comp := range companions {
+		problem := "the container is missing"
+		for _, it := range withoutTemp(containersOf(list, comp.ID)) {
+			info, err := eng.InspectContainer(ctx, it.ID)
+			if errors.Is(err, engine.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, nil, ctx.Err()
+				}
+				return nil, nil, fmt.Errorf("inspect container: %w", err)
+			}
+			problem = ""
+			if info.Status != "running" {
+				problem = fmt.Sprintf("the container is %s (exit code %d)", info.Status, info.ExitCode)
+			}
+			restarts[comp.ID] = info.RestartCount
+			break
+		}
+		if problem == "" {
+			continue
+		}
+		if e := m.statusOf(c.ClientID).companions[comp.ID].err; e != "" {
+			problem += ": " + e
+		}
+		problems = append(problems, "companion "+comp.ID+": "+problem)
+	}
+	if len(problems) > 0 {
+		down = errors.New(strings.Join(problems, "; "))
+	}
+	return restarts, down, nil
 }
 
 // checkContainer fails if the client's container is not running, or has
@@ -960,10 +1094,7 @@ func (m *Manager) checkContainer(ctx context.Context, eng engine.Engine, c *Inst
 		}
 		return fmt.Errorf("list containers: %w", err)
 	}
-	for _, it := range list {
-		if it.Labels[labelRole] == roleTemp {
-			continue
-		}
+	for _, it := range withoutTemp(containersOf(list, "")) {
 		info, err := eng.InspectContainer(ctx, it.ID)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -1034,13 +1165,24 @@ func (m *Manager) stepRollback(ctx context.Context, c *InstalledState) error {
 	}
 	restored := false
 	if !p.SnapshotAt.IsZero() {
-		if _, serr := os.Stat(m.snapshotPath(id)); serr == nil {
-			if err := m.restoreSnapshot(ctx, eng, c); err != nil {
+		if _, serr := os.Stat(m.snapshotPath(id, "")); serr == nil {
+			if err := m.restoreSnapshot(ctx, eng, c, ""); err != nil {
 				return err
 			}
 			restored = true
 		} else {
 			log.Warnf("installer: %s: the snapshot is missing, rolling back without restoring the data", id)
+		}
+	}
+	var lost []string // Companions whose snapshot is missing.
+	for _, comp := range p.CompanionSnapshots {
+		if _, serr := os.Stat(m.snapshotPath(id, comp)); serr != nil {
+			log.Warnf("installer: %s: companion %s: the snapshot is missing, rolling back without restoring its data", id, comp)
+			lost = append(lost, comp)
+			continue
+		}
+		if err := m.restoreSnapshot(ctx, eng, c, comp); err != nil {
+			return fmt.Errorf("companion %s: %w", comp, err)
 		}
 	}
 
@@ -1054,6 +1196,7 @@ func (m *Manager) stepRollback(ctx context.Context, c *InstalledState) error {
 		c.Version, c.Image, c.Manifest, c.Layers = prev.Version, prev.Image, prev.Manifest, prev.Layers
 		c.Name, c.Kind = prev.Manifest.Name, prev.Manifest.Kind
 		c.ConfigJSON, c.DevicePaths = prev.ConfigJSON, prev.DevicePaths
+		c.CompanionDevices = prev.CompanionDevices
 		c.Previous = nil
 		c.Update = nil
 		if !contains(c.FailedImages, failedImage) {
@@ -1075,6 +1218,9 @@ func (m *Manager) stepRollback(ctx context.Context, c *InstalledState) error {
 	data := "its data was restored from the snapshot taken " + p.SnapshotAt.Format(time.RFC3339)
 	if !restored {
 		data = "its data was kept as it is, as there was no snapshot to restore"
+	}
+	if len(lost) > 0 {
+		data += "; the data of " + strings.Join(lost, ", ") + " was kept as it is, as its snapshot is missing"
 	}
 	n := Notice{CollapseKey: "client-update:" + id, Link: clientLink(id)}
 	if op.Automatic {

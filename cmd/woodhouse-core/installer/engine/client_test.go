@@ -377,3 +377,46 @@ func TestArchiveAndVolumeSize(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworks(t *testing.T) {
+	var created map[string]any
+	var removed, filters string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /networks/create", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&created)
+		w.WriteHeader(http.StatusCreated)
+		jsonReply(w, map[string]string{"Id": "n1"})
+	})
+	mux.HandleFunc("DELETE /networks/{name}", func(w http.ResponseWriter, r *http.Request) {
+		removed = r.PathValue("name")
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /networks", func(w http.ResponseWriter, r *http.Request) {
+		filters = r.URL.Query().Get("filters")
+		jsonReply(w, []map[string]string{{"Name": "example"}})
+	})
+	c := NewClient(fakeEngine(t, mux))
+	ctx := context.Background()
+
+	if err := c.CreateNetwork(ctx, "example", map[string]string{"a": "b"}, true); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"Name": "example", "Driver": "bridge", "Internal": true, "Labels": map[string]any{"a": "b"}}
+	if !reflect.DeepEqual(created, want) {
+		t.Errorf("create body = %v", created)
+	}
+	names, err := c.ListNetworks(ctx, []string{"a=b"})
+	if err != nil || !reflect.DeepEqual(names, []string{"example"}) || filters != `{"label":["a=b"]}` {
+		t.Errorf("list = %v, %v, filters %s", names, err, filters)
+	}
+	if err := c.RemoveNetwork(ctx, "example"); err != nil || removed != "example" {
+		t.Errorf("remove = %v, %q", err, removed)
+	}
+
+	b, err := json.Marshal(CreateRequest{NetworkingConfig: &NetworkingConfig{EndpointsConfig: map[string]EndpointSettings{
+		"podman": {}, "example": {Aliases: []string{"alias"}},
+	}}})
+	if err != nil || !strings.Contains(string(b), `"NetworkingConfig":{"EndpointsConfig":{"example":{"Aliases":["alias"]},"podman":{}}}`) {
+		t.Errorf("request = %s, %v", b, err)
+	}
+}

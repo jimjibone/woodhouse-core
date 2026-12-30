@@ -173,13 +173,17 @@ func (s *Service) Update(ctx context.Context, req *clientsapi.UpdateRequest) (*c
 		return nil, fail(ctx, err)
 	}
 	devices := c.DevicePaths
-	if ev.needsPaths || len(req.GetDevicePaths()) > 0 {
+	if !sameDeviceKinds(c.Manifest.Permissions.Devices, cand.Manifest.Permissions.Devices) || len(req.GetDevicePaths()) > 0 {
 		if devices, err = resolveDevices(&cand.Manifest, req.GetDevicePaths()); err != nil {
 			return nil, fail(ctx, err)
 		}
 	}
 
-	target := targetFor(cand, info, configJSON, devices)
+	if err := m.checkCompanions(id, &cand.Manifest, configJSON, c.CompanionDevices); err != nil {
+		return nil, fail(ctx, err)
+	}
+
+	target := targetFor(cand, info, configJSON, devices, c.CompanionDevices)
 	if err := m.beginUpdate(id, target, false, noSnapshot); err != nil {
 		return nil, err
 	}

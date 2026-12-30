@@ -376,6 +376,27 @@ func (c *Client) VolumeSize(ctx context.Context, name string) (int64, bool, erro
 	return 0, false, nil
 }
 
+func (c *Client) CreateNetwork(ctx context.Context, name string, labels map[string]string, internal bool) error {
+	body := map[string]any{"Name": name, "Driver": "bridge", "Internal": internal, "Labels": labels}
+	return c.call(ctx, http.MethodPost, "/networks/create", nil, body, nil)
+}
+
+func (c *Client) RemoveNetwork(ctx context.Context, name string) error {
+	return c.call(ctx, http.MethodDelete, "/networks/"+name, nil, nil, nil)
+}
+
+func (c *Client) ListNetworks(ctx context.Context, labels []string) ([]string, error) {
+	var out []struct{ Name string }
+	if err := c.getJSON(ctx, "/networks", labelFilters(labels), &out); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(out))
+	for _, n := range out {
+		names = append(names, n.Name)
+	}
+	return names, nil
+}
+
 func (c *Client) CopyFrom(ctx context.Context, id, path string) (io.ReadCloser, error) {
 	resp, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/archive", url.Values{"path": {path}}, nil)
 	if err != nil {

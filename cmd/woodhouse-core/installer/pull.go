@@ -28,14 +28,18 @@ const (
 
 // pull is an image pull in flight.
 type pull struct {
-	// waiting are the ids of the clients waiting for the image.
-	waiting map[string]bool
+	// waiting are the containers waiting for the image.
+	waiting map[waiter]bool
 	cancel  func()
 	stall   *time.Timer
 	// stalled is set when the stall timer cancelled the pull.
 	stalled bool
 	prog    pullProgress
 }
+
+// waiter is a container waiting for a pull: a client's, or with companion
+// set, one of its companions'.
+type waiter struct{ client, companion string }
 
 // layerProgress is the bytes of one layer.
 type layerProgress struct {
@@ -207,7 +211,7 @@ func (m *Manager) pullProgress(id string) *clientsapi.PullProgress {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, p := range m.pulls {
-		if !p.waiting[id] {
+		if !p.waiting[waiter{client: id}] {
 			continue
 		}
 		done, total := p.prog.bytes()

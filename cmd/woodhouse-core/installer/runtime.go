@@ -165,6 +165,9 @@ func (m *Manager) removeRuntime(c *InstalledState) {
 	if err := os.RemoveAll(m.clientRuntimeDir(c.ClientID)); err != nil {
 		log.Warnf("installer: %s: remove runtime dir: %s", c.ClientID, err)
 	}
+	if err := os.RemoveAll(m.companionsDir(c.ClientID)); err != nil {
+		log.Warnf("installer: %s: remove companion runtime dirs: %s", c.ClientID, err)
+	}
 	m.tokens.Revoke(c.WoodhouseClientID)
 }
 

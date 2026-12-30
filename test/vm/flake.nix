@@ -245,6 +245,84 @@
         };
       };
 
+      # A client with a companion: the Rako bridge behind a wrapper that also
+      # serves a page, and a helper that fetches it. The third helper exits.
+      mkCompClient = version:
+        let
+          wrapper = pkgs.writeTextFile {
+            name = "compclient-${version}";
+            executable = true;
+            destination = "/bin/compclient";
+            text = ''
+              #!/bin/sh
+              echo "compclient version=${version}"
+              httpd -p 1883 -h /www
+              export WOODHOUSE_CLIENT_CONFIG='{"read_only": true}'
+              exec /bin/woodhouse-rako "$@"
+            '';
+          };
+          page = pkgs.writeTextDir "www/index.html" "page-from-client\n";
+        in pkgs.dockerTools.buildLayeredImage {
+          name = "compclient";
+          tag = version;
+          contents = [ pkgs.pkgsStatic.busybox rakoBin wrapper page ];
+          extraCommands = "mkdir -p data tmp; chmod 1777 tmp";
+          fakeRootCommands = "chown 65532:65532 data; chmod 0755 data";
+          config = {
+            Entrypoint = [ "/bin/compclient" ];
+            Cmd = [ "--store" "/data" ];
+            User = "65532:65532";
+          };
+        };
+      mkHelper = version:
+        let
+          script = pkgs.writeTextFile {
+            name = "helper-${version}";
+            executable = true;
+            destination = "/bin/helper";
+            text = ''
+              #!/bin/sh
+              echo "helper version=${version} uid=$(id -u)"
+              echo "${version}" >> /data/boots
+              [ -e /data/marker ] || echo "created-by-${version}" > /data/marker
+              if touch /rootfs-probe 2>/dev/null; then echo rootfs=rw; else echo rootfs=ro; fi
+              if touch /run/companion/probe; then echo rundir=rw; else echo rundir=ro; fi
+              ${pkgs.lib.optionalString (version == "3") "echo bad > /data/bad-ran; exit 1"}
+              trap 'exit 0' TERM
+              while true; do
+                echo "client=$(wget -T 3 -q -O - "$CLIENT_URL")"
+                sleep 2 & wait $!
+              done
+            '';
+          };
+        in pkgs.dockerTools.buildLayeredImage {
+          name = "helper";
+          tag = version;
+          contents = [ pkgs.pkgsStatic.busybox script ];
+          extraCommands = "mkdir -p data tmp; chmod 1777 tmp";
+          fakeRootCommands = "chown 65532:65532 data; chmod 0700 data";
+          config = {
+            Entrypoint = [ "/bin/helper" ];
+            User = "65532:65532";
+          };
+        };
+      companionsNode = { ... }: {
+        imports = [ node ];
+        environment.etc =
+          pkgs.lib.genAttrs' [ "0.1.0" "0.1.1" "0.1.2" ]
+            (v: pkgs.lib.nameValuePair "compclient-image-${v}" { source = mkCompClient v; })
+          // pkgs.lib.genAttrs' [ "1" "2" "3" ]
+            (v: pkgs.lib.nameValuePair "helper-image-${v}" { source = mkHelper v; });
+      };
+      mkCompanions = engine: pkgs.testers.runNixOSTest {
+        name = "client-installer-companions-${engine}";
+        globalTimeout = 3600;
+        skipTypeCheck = true;
+        skipLint = true;
+        nodes.machine = companionsNode;
+        testScript = "ENGINE = \"${engine}\"\n" + script ./companions.py;
+      };
+
       bins = pkgs.runCommand "installer-test-bins" { } ''
         mkdir -p $out/bin
         cp ${./bin/woodhouse-core} $out/bin/woodhouse-core
@@ -363,6 +441,9 @@
         # In-place updates: auto update, approval, health rollback, restarts
         # mid-update, dismiss, manual rollback; no internet.
         updates = mkTestWith (4 * 3600) "client-installer-updates" ./updates.py;
+        # A client with a companion container; one check per engine.
+        companions-podman = mkCompanions "podman";
+        companions-docker = mkCompanions "docker";
         # The OS update flow through core, against the fake agent.
         osupdate = mkTest "client-installer-osupdate" ./osupdate.py;
         # Needs internet: run the driver outside the build sandbox

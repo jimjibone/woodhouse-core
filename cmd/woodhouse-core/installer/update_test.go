@@ -916,13 +916,13 @@ func TestSnapshotAndRestoreAgainstEngine(t *testing.T) {
 	if err := eng.StopContainer(bg, h.eng.byClient(exampleID)[0].id, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.m.takeSnapshot(bg, eng, c); err != nil {
+	if _, err := h.m.takeSnapshot(bg, eng, c, "", 0); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(h.m.snapshotPath(exampleID) + ".new"); string(got) != "data-v1" {
+	if got, _ := os.ReadFile(h.m.snapshotPath(exampleID, "") + ".new"); string(got) != "data-v1" {
 		t.Fatalf("snapshot = %q", got)
 	}
-	os.Rename(h.m.snapshotPath(exampleID)+".new", h.m.snapshotPath(exampleID))
+	os.Rename(h.m.snapshotPath(exampleID, "")+".new", h.m.snapshotPath(exampleID, ""))
 	if len(h.eng.callsWith("copy-from")) != 1 || !strings.HasSuffix(h.eng.callsWith("copy-from")[0], " /data/.") {
 		t.Errorf("calls = %v", h.eng.calls)
 	}
@@ -932,7 +932,7 @@ func TestSnapshotAndRestoreAgainstEngine(t *testing.T) {
 	h.eng.volData[vol] = []byte("junk")
 	h.eng.mu.Unlock()
 	h.eng.clearCalls()
-	if err := h.m.restoreSnapshot(bg, eng, c); err != nil {
+	if err := h.m.restoreSnapshot(bg, eng, c, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.data(); got != "data-v1" {
@@ -955,12 +955,12 @@ func TestSnapshotAndRestoreAgainstEngine(t *testing.T) {
 		t.Errorf("containers left: %+v", containers)
 	}
 	// Doing it again is safe.
-	if err := h.m.restoreSnapshot(bg, eng, c); err != nil || h.data() != "data-v1" {
+	if err := h.m.restoreSnapshot(bg, eng, c, ""); err != nil || h.data() != "data-v1" {
 		t.Errorf("second restore: %v, %q", err, h.data())
 	}
 	// A missing snapshot is an error, not an empty restore.
 	h.m.removeSnapshot(exampleID)
-	if err := h.m.restoreSnapshot(bg, eng, c); err == nil {
+	if err := h.m.restoreSnapshot(bg, eng, c, ""); err == nil {
 		t.Error("restored a missing snapshot")
 	}
 }
@@ -1019,7 +1019,7 @@ func TestSnapshotTooBigFoundWhileCopying(t *testing.T) {
 	if c.Version != "1.0.0" || c.Update != nil || c.SnapshotRefusal == nil {
 		t.Fatalf("state = %+v", c)
 	}
-	if _, err := os.Stat(h.m.snapshotPath(exampleID) + ".new"); err == nil {
+	if _, err := os.Stat(h.m.snapshotPath(exampleID, "") + ".new"); err == nil {
 		t.Error("the partial snapshot was kept")
 	}
 	// The old container is back.
@@ -1050,14 +1050,14 @@ func TestUninstallRemovesSnapshot(t *testing.T) {
 	h := newUpdateHarness(t)
 	h.installExample(exv("1.0.0", v100, nil), exv("1.1.0", v110, nil))
 	h.tick()
-	if _, err := os.Stat(h.m.snapshotPath(exampleID)); err != nil {
+	if _, err := os.Stat(h.m.snapshotPath(exampleID, "")); err != nil {
 		t.Fatal(err)
 	}
 	_, err := h.svc.Uninstall(bg, &clientsapi.UninstallRequest{ClientId: exampleID, Data: clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_DELETE})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(h.m.snapshotPath(exampleID)); err == nil {
+	if _, err := os.Stat(h.m.snapshotPath(exampleID, "")); err == nil {
 		t.Error("the snapshot of an uninstalled client was kept")
 	}
 }
@@ -1201,7 +1201,7 @@ func TestUpdateResumesAfterCrashAtEachStep(t *testing.T) {
 			if containers := h.eng.byClient(exampleID); len(containers) != 1 || containers[0].req.Image != image(exampleID, v110) || containers[0].state != "running" {
 				t.Errorf("containers = %+v", containers)
 			}
-			if snap, err := os.ReadFile(m2.snapshotPath(exampleID)); err != nil || string(snap) != "data-v1" {
+			if snap, err := os.ReadFile(m2.snapshotPath(exampleID, "")); err != nil || string(snap) != "data-v1" {
 				t.Errorf("snapshot = %q, %v", snap, err)
 			}
 		})
@@ -1262,7 +1262,7 @@ func TestUpdateCrashLeavesPreviousSnapshotUntilReplaced(t *testing.T) {
 	if saved.Previous == nil || saved.Previous.Version != "1.0.0" {
 		t.Fatalf("previous = %+v", saved.Previous)
 	}
-	if _, err := os.Stat(h.m.snapshotPath(exampleID)); err != nil {
+	if _, err := os.Stat(h.m.snapshotPath(exampleID, "")); err != nil {
 		t.Fatalf("the first snapshot is gone: %s", err)
 	}
 	m2 := h.resume()

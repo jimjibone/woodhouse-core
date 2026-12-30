@@ -341,6 +341,9 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 	if err != nil {
 		return nil, fail(ctx, err)
 	}
+	if err := m.checkCompanions(id, &version.Manifest, configJSON, nil); err != nil {
+		return nil, fail(ctx, err)
+	}
 
 	now := m.now()
 	c := &InstalledState{
@@ -441,6 +444,9 @@ func (s *Service) ConfigureClient(ctx context.Context, req *clientsapi.Configure
 	if err != nil {
 		return nil, fail(ctx, err)
 	}
+	if err := m.checkCompanions(id, &c.Manifest, configJSON, c.CompanionDevices); err != nil {
+		return nil, fail(ctx, err)
+	}
 
 	updated, err := m.update(id, func(c *InstalledState) {
 		c.ConfigJSON = configJSON
@@ -510,14 +516,17 @@ func (s *Service) Uninstall(ctx context.Context, req *clientsapi.UninstallReques
 	if err != nil {
 		return nil, fail(ctx, err)
 	}
-	for _, it := range list {
+	for _, it := range companionsFirst(list) {
 		if err := removeContainer(ctx, eng, it.ID); err != nil {
 			return nil, fail(ctx, err)
 		}
 	}
+	if err := m.removeNetwork(ctx, eng, id); err != nil {
+		return nil, fail(ctx, err)
+	}
 	if data == clientsapi.DataOnUninstall_DATA_ON_UNINSTALL_DELETE {
-		if err := eng.RemoveVolume(ctx, volumeName(m.instanceID, id)); err != nil && !errors.Is(err, engine.ErrNotFound) {
-			return nil, fail(ctx, fmt.Errorf("remove volume: %w", err))
+		if err := m.removeVolumes(ctx, eng, id); err != nil {
+			return nil, fail(ctx, err)
 		}
 		if err := m.pairing.RevokeAndDelete(c.WoodhouseClientID); err != nil {
 			return nil, fail(ctx, fmt.Errorf("delete client %q: %w", c.WoodhouseClientID, err))
@@ -644,7 +653,7 @@ func (m *Manager) view(ctx context.Context, c *InstalledState) *clientsapi.Insta
 
 func (m *Manager) containerState(ctx context.Context, id string) *clientsapi.ContainerState {
 	st := m.statusOf(id)
-	out := &clientsapi.ContainerState{Error: st.err}
+	out := &clientsapi.ContainerState{Error: st.message()}
 	if st.pulling {
 		out.Status = clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING
 		out.Pull = m.pullProgress(id)
@@ -659,7 +668,7 @@ func (m *Manager) containerState(ctx context.Context, id string) *clientsapi.Con
 		return out
 	}
 	list, err := m.clientContainers(ctx, eng, id)
-	list = withoutTemp(list)
+	list = withoutTemp(containersOf(list, ""))
 	if err == nil && len(list) > 0 {
 		var info engine.ContainerInfo
 		if info, err = eng.InspectContainer(ctx, list[0].ID); err == nil {
@@ -713,7 +722,7 @@ func (s *Service) StreamLogs(req *clientsapi.StreamLogsRequest, stream clientsap
 	if err != nil {
 		return fail(ctx, err)
 	}
-	list = withoutTemp(list)
+	list = withoutTemp(containersOf(list, ""))
 	if len(list) == 0 {
 		return status.Errorf(codes.FailedPrecondition, "client %q has no container yet", id)
 	}

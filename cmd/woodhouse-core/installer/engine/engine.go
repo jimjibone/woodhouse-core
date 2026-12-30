@@ -72,6 +72,13 @@ type Engine interface {
 	// does not report it.
 	VolumeSize(ctx context.Context, name string) (size int64, ok bool, err error)
 
+	// CreateNetwork creates a bridge network. An internal one has no route
+	// out of the host.
+	CreateNetwork(ctx context.Context, name string, labels map[string]string, internal bool) error
+	RemoveNetwork(ctx context.Context, name string) error
+	// ListNetworks lists the names of the networks that carry every label.
+	ListNetworks(ctx context.Context, labels []string) ([]string, error)
+
 	// CopyFrom returns a tar of path in the container, which may be stopped
 	// (GET /containers/{id}/archive). The entries are named from the last
 	// element of path: "/data" gives "data/...". The caller closes it.
@@ -106,6 +113,18 @@ type CreateRequest struct {
 	Env        []string          `json:"Env,omitempty"`
 	Labels     map[string]string `json:"Labels,omitempty"`
 	HostConfig HostConfig        `json:"HostConfig"`
+	// NetworkingConfig joins user defined networks. Nil is left out, so a
+	// spec without it hashes as it did before the field existed.
+	NetworkingConfig *NetworkingConfig `json:"NetworkingConfig,omitempty"`
+}
+
+type NetworkingConfig struct {
+	EndpointsConfig map[string]EndpointSettings `json:"EndpointsConfig"`
+}
+
+type EndpointSettings struct {
+	// Aliases are names other containers on the network find this one by.
+	Aliases []string `json:"Aliases,omitempty"`
 }
 
 type HostConfig struct {

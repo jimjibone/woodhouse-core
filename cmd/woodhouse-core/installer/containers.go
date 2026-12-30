@@ -25,9 +25,15 @@ const (
 	labelConfigHash = labelPrefix + "config-hash"
 	labelRole       = labelPrefix + "role"
 
-	roleClient = "client"
-	roleData   = "data"
-	roleTemp   = "temp" // A container made to copy /data, never started.
+	// labelCompanion is the companion id, on a companion's containers and
+	// volumes. They carry the client's labels too.
+	labelCompanion = labelPrefix + "companion"
+
+	roleClient    = "client"
+	roleCompanion = "companion"
+	roleNetwork   = "network"
+	roleData      = "data"
+	roleTemp      = "temp" // A container made to copy /data, never started.
 )
 
 const (
@@ -69,10 +75,9 @@ func specHash(req engine.CreateRequest) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// buildCreate makes the create request for a client: the sandbox, its
-// labels, env, data volume and devices.
-func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.CreateRequest, error) {
-	network := c.Manifest.Permissions.Network
+// sandbox is the host config clients and companions share: no privileges, a
+// read-only root, limits and size capped logs.
+func (m *Manager) sandbox(info engine.Info, mounts []engine.Mount) engine.HostConfig {
 	hostConfig := engine.HostConfig{
 		ReadonlyRootfs: true,
 		Tmpfs:          map[string]string{"/tmp": "rw,noexec,nosuid,size=16m"},
@@ -81,31 +86,21 @@ func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.Creat
 		Memory:         m.memoryLimit,
 		PidsLimit:      m.pidsLimit,
 		RestartPolicy:  engine.RestartPolicy{Name: "unless-stopped"},
-		Mounts: []engine.Mount{
-			{
-				Type:   "volume",
-				Source: volumeName(m.instanceID, c.ClientID),
-				Target: dataMount,
-			},
-			{
-				Type:     "bind",
-				Source:   m.clientRuntimeDir(c.ClientID),
-				Target:   runMount,
-				ReadOnly: true,
-			},
-		},
+		Mounts:         mounts,
 	}
-
-	// Clients reach core over the socket in the run mount, so no network
-	// is needed for that.
-	switch network {
-	case wcat.NetworkHost:
-		hostConfig.NetworkMode = "host"
-	case wcat.NetworkNone:
-		hostConfig.NetworkMode = "none"
+	if info.Kind == engine.KindPodman {
+		// Rootless podman's default journald driver cannot be read back by
+		// the user, so logs are kept in files.
+		hostConfig.LogConfig = engine.LogConfig{Type: "k8s-file", Config: map[string]string{"max-size": "10m"}}
+	} else {
+		hostConfig.LogConfig = engine.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}}
 	}
+	return hostConfig
+}
 
-	for _, path := range c.DevicePaths {
+// addDevices maps the host devices into the container.
+func addDevices(hostConfig *engine.HostConfig, info engine.Info, paths []string) error {
+	for _, path := range paths {
 		hostConfig.Devices = append(hostConfig.Devices, engine.DeviceMapping{
 			PathOnHost: path, PathInContainer: path, CgroupPermissions: "rwm",
 		})
@@ -117,17 +112,43 @@ func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.Creat
 		}
 		gid, err := deviceGID(path)
 		if err != nil {
-			return engine.CreateRequest{}, fmt.Errorf("device %s: %w", path, err)
+			return fmt.Errorf("device %s: %w", path, err)
 		}
 		hostConfig.GroupAdd = append(hostConfig.GroupAdd, strconv.FormatUint(uint64(gid), 10))
 	}
+	return nil
+}
 
-	if info.Kind == engine.KindPodman {
-		// Rootless podman's default journald driver cannot be read back by
-		// the user, so logs are kept in files.
-		hostConfig.LogConfig = engine.LogConfig{Type: "k8s-file", Config: map[string]string{"max-size": "10m"}}
-	} else {
-		hostConfig.LogConfig = engine.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}}
+// buildCreate makes the create request for a client: the sandbox, its
+// labels, env, data volume and devices, and the private network if it has a
+// companion.
+func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.CreateRequest, error) {
+	network := c.Manifest.Permissions.Network
+	hostConfig := m.sandbox(info, []engine.Mount{
+		{
+			Type:   "volume",
+			Source: volumeName(m.instanceID, c.ClientID),
+			Target: dataMount,
+		},
+		{
+			Type:     "bind",
+			Source:   m.clientRuntimeDir(c.ClientID),
+			Target:   runMount,
+			ReadOnly: true,
+		},
+	})
+
+	// Clients reach core over the socket in the run mount, so no network
+	// is needed for that.
+	switch network {
+	case wcat.NetworkHost:
+		hostConfig.NetworkMode = "host"
+	case wcat.NetworkNone:
+		hostConfig.NetworkMode = "none"
+	}
+
+	if err := addDevices(&hostConfig, info, c.DevicePaths); err != nil {
+		return engine.CreateRequest{}, err
 	}
 
 	configJSON := c.ConfigJSON
@@ -136,6 +157,10 @@ func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.Creat
 	}
 	if !json.Valid([]byte(configJSON)) {
 		return engine.CreateRequest{}, errors.New("config: invalid JSON")
+	}
+	companions, err := c.Manifest.EnabledCompanions(c.ConfigJSON)
+	if err != nil {
+		return engine.CreateRequest{}, err
 	}
 
 	req := engine.CreateRequest{
@@ -154,6 +179,9 @@ func (m *Manager) buildCreate(c *InstalledState, info engine.Info) (engine.Creat
 			labelRole:     roleClient,
 		},
 		HostConfig: hostConfig,
+	}
+	if len(companions) > 0 {
+		m.joinPrivateNetwork(&req, info, c.ClientID, network, c.ClientID)
 	}
 	req.Labels[labelConfigHash] = specHash(req)
 	return req, nil

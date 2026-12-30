@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -46,12 +47,15 @@ type InstalledState struct {
 	// Layers are the image's compressed layers for this engine's platform,
 	// from the catalogue. Empty if it listed none. They give pull progress
 	// a known total.
-	Layers         []wcat.ImageLayer `json:"layers,omitempty"`
-	ConfigJSON     string            `json:"config_json"`
-	DevicePaths    []string          `json:"device_paths"`
-	DesiredRunning bool              `json:"desired_running"`
-	InstalledAt    time.Time         `json:"installed_at"`
-	UpdatedAt      time.Time         `json:"updated_at"`
+	Layers      []wcat.ImageLayer `json:"layers,omitempty"`
+	ConfigJSON  string            `json:"config_json"`
+	DevicePaths []string          `json:"device_paths"`
+	// CompanionDevices are the device paths of the companions: companion
+	// id -> device kind -> path.
+	CompanionDevices map[string]map[string]string `json:"companion_devices,omitempty"`
+	DesiredRunning   bool                         `json:"desired_running"`
+	InstalledAt      time.Time                    `json:"installed_at"`
+	UpdatedAt        time.Time                    `json:"updated_at"`
 
 	// AutoUpdate is the admin's choice about automatic updates. Nil means
 	// the default: on for official clients.
@@ -92,6 +96,11 @@ type PreviousState struct {
 	Layers      []wcat.ImageLayer   `json:"layers,omitempty"`
 	ConfigJSON  string              `json:"config_json"`
 	DevicePaths []string            `json:"device_paths"`
+
+	CompanionDevices map[string]map[string]string `json:"companion_devices,omitempty"`
+	// CompanionSnapshots are the companions whose data was copied aside
+	// with the client's.
+	CompanionSnapshots []string `json:"companion_snapshots,omitempty"`
 	// SnapshotAt is when /data was copied to the client's snapshot file.
 	// Zero if no snapshot was taken (the update was approved without one).
 	SnapshotAt time.Time `json:"snapshot_at,omitempty"`
@@ -141,6 +150,8 @@ type UpdateTarget struct {
 	Layers      []wcat.ImageLayer   `json:"layers,omitempty"`
 	ConfigJSON  string              `json:"config_json"`
 	DevicePaths []string            `json:"device_paths"`
+
+	CompanionDevices map[string]map[string]string `json:"companion_devices,omitempty"`
 }
 
 // UpdateAttempt is a failed attempt to update to an image.
@@ -160,6 +171,7 @@ func (c *InstalledState) clone() *InstalledState {
 	out := *c
 	out.DevicePaths = append([]string(nil), c.DevicePaths...)
 	out.Layers = append([]wcat.ImageLayer(nil), c.Layers...)
+	out.CompanionDevices = cloneDevices(c.CompanionDevices)
 	out.FailedImages = append([]string(nil), c.FailedImages...)
 	if c.AutoUpdate != nil {
 		v := *c.AutoUpdate
@@ -169,12 +181,15 @@ func (c *InstalledState) clone() *InstalledState {
 		p := *c.Previous
 		p.DevicePaths = append([]string(nil), p.DevicePaths...)
 		p.Layers = append([]wcat.ImageLayer(nil), p.Layers...)
+		p.CompanionDevices = cloneDevices(p.CompanionDevices)
+		p.CompanionSnapshots = append([]string(nil), p.CompanionSnapshots...)
 		out.Previous = &p
 	}
 	if c.Update != nil {
 		u := *c.Update
 		u.Target.DevicePaths = append([]string(nil), u.Target.DevicePaths...)
 		u.Target.Layers = append([]wcat.ImageLayer(nil), u.Target.Layers...)
+		u.Target.CompanionDevices = cloneDevices(u.Target.CompanionDevices)
 		out.Update = &u
 	}
 	if c.Attempt != nil {
@@ -186,6 +201,17 @@ func (c *InstalledState) clone() *InstalledState {
 		out.SnapshotRefusal = &r
 	}
 	return &out
+}
+
+func cloneDevices(in map[string]map[string]string) map[string]map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]map[string]string, len(in))
+	for id, paths := range in {
+		out[id] = maps.Clone(paths)
+	}
+	return out
 }
 
 func loadState(path string) (State, error) {

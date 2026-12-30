@@ -30,6 +30,11 @@ type fakeContainer struct {
 	state string
 }
 
+type fakeNetwork struct {
+	labels   map[string]string
+	internal bool
+}
+
 type fakeEngine struct {
 	mu         sync.Mutex
 	images     map[string]bool
@@ -41,6 +46,7 @@ type fakeEngine struct {
 	pullBefore func(i int)        // If set, called before replaying event i.
 	containers []*fakeContainer
 	volumes    map[string]map[string]string
+	networks   map[string]fakeNetwork
 	calls      []string
 	nextID     int
 	logs       []engine.LogLine
@@ -61,7 +67,7 @@ type fakeEngine struct {
 
 func newFakeEngine() *fakeEngine {
 	return &fakeEngine{
-		images: map[string]bool{}, arch: "amd64", volumes: map[string]map[string]string{},
+		images: map[string]bool{}, arch: "amd64", volumes: map[string]map[string]string{}, networks: map[string]fakeNetwork{},
 		volData: map[string][]byte{}, volSizes: map[string]int64{}, restarts: map[string]int{}, exitOnStart: map[string]bool{},
 	}
 }
@@ -342,6 +348,49 @@ func (f *fakeEngine) VolumeSize(ctx context.Context, name string) (int64, bool, 
 	defer f.mu.Unlock()
 	n, ok := f.volSizes[name]
 	return n, ok, nil
+}
+
+func (f *fakeEngine) CreateNetwork(ctx context.Context, name string, labels map[string]string, internal bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("network-create %s", name)
+	if _, ok := f.networks[name]; ok {
+		return fmt.Errorf("network %s exists", name)
+	}
+	f.networks[name] = fakeNetwork{labels: labels, internal: internal}
+	return nil
+}
+
+// RemoveNetwork refuses a network with containers on it, as the engines do
+// for running ones.
+func (f *fakeEngine) RemoveNetwork(ctx context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("network-remove %s", name)
+	if _, ok := f.networks[name]; !ok {
+		return engine.ErrNotFound
+	}
+	for _, c := range f.containers {
+		if n := c.req.NetworkingConfig; n != nil {
+			if _, on := n.EndpointsConfig[name]; on {
+				return fmt.Errorf("network %s is in use by %s", name, c.name)
+			}
+		}
+	}
+	delete(f.networks, name)
+	return nil
+}
+
+func (f *fakeEngine) ListNetworks(ctx context.Context, labels []string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for name, n := range f.networks {
+		if matchLabels(n.labels, labels) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
 }
 
 // dataVolume is the volume a container mounts at /data.
