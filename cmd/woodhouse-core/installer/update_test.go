@@ -786,6 +786,35 @@ func TestUpdateRetryOfFailedVersionByHand(t *testing.T) {
 	}
 }
 
+// A failed version that needed approval says so again, and is refused without.
+func TestUpdateRetryNeedsApprovalAgain(t *testing.T) {
+	h := newUpdateHarness(t)
+	h.installExample(exv("1.0.0", v100, nil), exv("1.1.0", v110, withPorts(port("udp", udpPort))))
+	bad := image(exampleID, v110)
+	h.crash[bad] = true
+	update := func(accept bool) error {
+		_, err := h.svc.Update(bg, &clientsapi.UpdateRequest{ClientId: exampleID, AcceptPermissions: accept})
+		h.settle()
+		return err
+	}
+	if err := update(true); err != nil {
+		t.Fatal(err)
+	}
+	u := h.wantState(exampleID, clientsapi.UpdateState_UPDATE_STATE_ROLLED_BACK)
+	if len(u.ApprovalReasons) == 0 || len(u.PermissionIncrease) == 0 || len(u.AvailablePermissions.GetPorts()) != 1 {
+		t.Errorf("update = %+v", u)
+	}
+
+	h.crash[bad] = false
+	wantRefused(t, update(false), codes.FailedPrecondition, "needs approval")
+	if err := update(true); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.m.installed(exampleID).Version; got != "1.1.0" {
+		t.Errorf("version = %s", got)
+	}
+}
+
 func TestUpdateDisconnectDuringStableTimeFails(t *testing.T) {
 	h := newUpdateHarness(t, func(u *config.InstallerUpdatesConfig) { u.HealthStableTime = 400 * time.Millisecond })
 	h.installExample(exv("1.0.0", v100, nil), exv("1.1.0", v110, nil))

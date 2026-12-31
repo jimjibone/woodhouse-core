@@ -77,7 +77,12 @@
 	// Approval reasons that are not the permission increase.
 	const otherReasons = $derived(reasons.filter((r) => !increase.includes(r)));
 
-	const update = async (approve: boolean) => {
+	// An update that was rolled back asks for the same approval again.
+	const needsApproval = $derived(
+		ustate === UpdateState.NEEDS_APPROVAL || (ustate === UpdateState.ROLLED_BACK && reasons.length > 0)
+	);
+
+	const update = async () => {
 		error = '';
 		settingsError = '';
 		let configJson = '';
@@ -94,7 +99,7 @@
 				return;
 			}
 		}
-		const helpers = companionDevicePaths(ustate === UpdateState.NEEDS_APPROVAL ? deviceCompanions : [], companionPaths);
+		const helpers = companionDevicePaths(needsApproval ? deviceCompanions : [], companionPaths);
 		if (!helpers.complete) {
 			showDeviceErrors = true;
 			return;
@@ -104,7 +109,7 @@
 			await InstallServiceClient.update({
 				clientId: client.clientId,
 				version: u?.availableVersion ?? '',
-				acceptPermissions: approve,
+				acceptPermissions: needsApproval,
 				devicePaths,
 				companionDevices: helpers.list,
 				configJson
@@ -213,7 +218,29 @@
 			<Alert.Title>Version {u?.availableVersion} cannot be installed</Alert.Title>
 			<Alert.Description>{u?.blockedReason}</Alert.Description>
 		</Alert.Root>
-	{:else if ustate === UpdateState.NEEDS_APPROVAL}
+	{/if}
+
+	{#if (ustate === UpdateState.ROLLED_BACK || ustate === UpdateState.FAILED) && !updating}
+		<Alert.Root variant={ustate === UpdateState.FAILED ? 'destructive' : 'warning'} data-testid="update-failed">
+			<TriangleAlertIcon />
+			<Alert.Title>
+				{ustate === UpdateState.ROLLED_BACK
+					? u?.lastError
+						? `Version ${u?.failedVersion || u?.availableVersion} failed and was rolled back`
+						: `Version ${u?.failedVersion || u?.availableVersion} was rolled back by an admin`
+					: 'The last update did not complete'}
+			</Alert.Title>
+			<Alert.Description>
+				{#if u?.lastError}<span class="break-words">{u.lastError}</span>{/if}
+				{#if ustate === UpdateState.ROLLED_BACK}
+					It is not retried automatically. A newer version is offered when there is one, or the update can be tried
+					again.
+				{/if}
+			</Alert.Description>
+		</Alert.Root>
+	{/if}
+
+	{#if needsApproval}
 		<div class="grid gap-4" data-testid="update-approval">
 			<p class="text-sm">Update to {u?.availableVersion} needs approval.</p>
 			{#if increase.length > 0 || otherReasons.length > 0}
@@ -277,42 +304,22 @@
 		</div>
 	{/if}
 
-	{#if (ustate === UpdateState.ROLLED_BACK || ustate === UpdateState.FAILED) && !updating}
-		<Alert.Root variant={ustate === UpdateState.FAILED ? 'destructive' : 'warning'} data-testid="update-failed">
-			<TriangleAlertIcon />
-			<Alert.Title>
-				{ustate === UpdateState.ROLLED_BACK
-					? u?.lastError
-						? `Version ${u?.failedVersion || u?.availableVersion} failed and was rolled back`
-						: `Version ${u?.failedVersion || u?.availableVersion} was rolled back by an admin`
-					: 'The last update did not complete'}
-			</Alert.Title>
-			<Alert.Description>
-				{#if u?.lastError}<span class="break-words">{u.lastError}</span>{/if}
-				{#if ustate === UpdateState.ROLLED_BACK}
-					It is not retried automatically. A newer version is offered when there is one, or the update can be tried
-					again.
-				{/if}
-			</Alert.Description>
-		</Alert.Root>
-	{/if}
-
 	{#if error}<Field.Error>{error}</Field.Error>{/if}
 
 	{#if canEdit}
 		<div class="flex flex-wrap items-center gap-2">
 			{#if ustate === UpdateState.AVAILABLE || ustate === UpdateState.SCHEDULED}
-				<Button class="cursor-pointer" size="sm" disabled={busy} onclick={() => update(false)}>
+				<Button class="cursor-pointer" size="sm" disabled={busy} onclick={update}>
 					{busy ? 'Updating...' : 'Update now'}
 				</Button>
 			{:else if ustate === UpdateState.NEEDS_APPROVAL}
-				<Button class="cursor-pointer" size="sm" disabled={busy} onclick={() => update(true)}>
+				<Button class="cursor-pointer" size="sm" disabled={busy} onclick={update}>
 					{busy ? 'Updating...' : 'Approve and update'}
 				</Button>
 				<Button class="cursor-pointer" variant="outline" size="sm" disabled={busy} onclick={dismiss}>Dismiss</Button>
 			{:else if ustate === UpdateState.ROLLED_BACK && u?.availableVersion}
-				<Button class="cursor-pointer" variant="outline" size="sm" disabled={busy} onclick={() => update(false)}>
-					{busy ? 'Updating...' : 'Try again'}
+				<Button class="cursor-pointer" variant="outline" size="sm" disabled={busy} onclick={update}>
+					{busy ? 'Updating...' : needsApproval ? 'Approve and try again' : 'Try again'}
 				</Button>
 			{/if}
 			{#if u?.canRollback}
