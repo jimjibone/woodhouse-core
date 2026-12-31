@@ -35,7 +35,7 @@ func TestPullProgressWithLayers(t *testing.T) {
 	}
 	h.eng.pullBefore = func(i int) {
 		if i == 2 {
-			*h.clock = h.clock.Add(2 * time.Second)
+			h.clock.advance(2 * time.Second)
 		}
 	}
 	release := h.eng.gatePulls()

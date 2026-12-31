@@ -308,7 +308,7 @@ func TestUpdateOnlyAppliedInWindow(t *testing.T) {
 		t.Fatalf("updated outside the window: %s, calls %v", got.Version, h.eng.calls)
 	}
 
-	*h.clock = time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC)
+	h.clock.set(time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC))
 	h.tick()
 	if got := h.m.installed(exampleID); got.Version != "1.1.0" || got.Update != nil {
 		t.Fatalf("not updated in the window: %+v", got)
@@ -851,7 +851,7 @@ func TestUpdatePullFailureKeepsOldRunning(t *testing.T) {
 		t.Error("retried at once")
 	}
 	h.eng.pullErr = nil
-	*h.clock = h.clock.Add(7 * time.Hour)
+	h.clock.advance(7 * time.Hour)
 	h.tick()
 	if h.m.installed(exampleID).Version != "1.1.0" {
 		t.Error("not retried after the cooldown")

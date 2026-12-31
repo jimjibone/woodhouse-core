@@ -632,7 +632,7 @@ type harness struct {
 	pub   *sign.PublicKey
 	srv   *httptest.Server
 	cfg   config.InstallerConfig
-	clock *time.Time
+	clock *fakeClock
 	mu    sync.Mutex
 	body  []byte
 	sig   []byte
@@ -690,9 +690,8 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	h := &harness{
 		t: t, dir: t.TempDir(), eng: newFakeEngine(),
 		info:  engine.Info{Kind: engine.KindPodman, Version: "5.4.0", Arch: "amd64", Rootless: true, SocketPath: "/run/example.sock"},
-		clock: new(time.Time), notes: &fakeNotifier{},
+		clock: &fakeClock{t: testNow}, notes: &fakeNotifier{},
 	}
-	*h.clock = testNow
 	if h.pub, err = sign.ParsePublicKey(pubText); err != nil {
 		t.Fatal(err)
 	}
@@ -729,7 +728,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	t.Cleanup(func() { os.RemoveAll(h.run) })
 	h.fsrv = &fakeServer{}
 	h.pair = newFakePairing()
-	h.toks = pairtoken.NewWithClock(func() time.Time { return *h.clock })
+	h.toks = pairtoken.NewWithClock(h.clock.now)
 
 	h.cfg = config.InstallerConfig{
 		RuntimeDir: h.run,
@@ -746,6 +745,30 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	return h
 }
 
+// fakeClock is read by the manager's goroutines while a test moves it.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = t
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
 // newManager makes a manager over the harness's directory, engine and clock,
 // as a restarted core would.
 func (h *harness) newManager() *Manager {
@@ -756,7 +779,7 @@ func (h *harness) newManager() *Manager {
 		Opener: func(ctx context.Context, configured string) (engine.Engine, engine.Info, error) {
 			return h.eng, h.info, nil
 		},
-		Now:      func() time.Time { return *h.clock },
+		Now:      h.clock.now,
 		Notifier: h.notes, Location: time.UTC, Hold: h.hold, Window: h.window,
 	})
 	if err != nil {

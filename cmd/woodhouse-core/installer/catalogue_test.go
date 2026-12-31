@@ -166,7 +166,7 @@ func TestExpiredCatalogueIsListedButRefusesInstall(t *testing.T) {
 	if err := h.refresh(); err != nil {
 		t.Fatal(err)
 	}
-	*h.clock = testNow.Add(48 * time.Hour)
+	h.clock.set(testNow.Add(48 * time.Hour))
 
 	resp, err := h.svc.GetCatalogue(context.Background(), &clientsapi.GetCatalogueRequest{})
 	if err != nil || len(resp.Clients) != 3 || !strings.Contains(resp.LastError, "expired") {

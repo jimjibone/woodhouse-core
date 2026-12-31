@@ -193,7 +193,7 @@ func TestPairTokenFile(t *testing.T) {
 	}
 
 	// A token the store lost (expired, or a core restart) is replaced.
-	*h.clock = h.clock.Add(tokenTTL + time.Minute)
+	h.clock.advance(tokenTTL + time.Minute)
 	h.m.ReconcileAll(bg)
 	second, _ := readToken(t, h, exampleID)
 	if second == first || !strings.HasPrefix(second, pairtoken.Prefix) {
