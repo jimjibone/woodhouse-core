@@ -23,6 +23,7 @@ SCHEMA = {
     "additionalProperties": False,
     "properties": {
         "helper": {"type": "string", "enum": ["no", "yes"], "default": "no"},
+        "port": {"type": "string", "enum": ["no", "yes"], "default": "no"},
         "greeting": {"type": "string", "default": "hello"},
     },
 }
@@ -52,6 +53,17 @@ def manifest(version):
                 "BASE": "{{.Web.BaseURL}}",
             },
             "web_ui": "Helper",
+        }, {
+            # The same helper with a serial port, for the device checks.
+            "id": "port",
+            "image": helpers["1"],
+            "permissions": {"network": "none", "devices": [{"kind": "serial", "description": "Test port"}]},
+            "config_schema": {},
+            "enabled_when": {"key": "port", "equals": "yes"},
+            "env": {
+                "CLIENT_URL": "http://{{.Client.Host}}:1883/index.html",
+                "PORT": "{{.Devices.serial}}",
+            },
         }],
         "discover": {"usb": [], "mdns": [], "ssdp": []},
     }
@@ -137,7 +149,14 @@ def all_up():
 
 
 def configure(helper, **kw):
-    call(ENGINE, "ConfigureClient", {"client_id": CID, "config_json": json.dumps({"helper": helper, **kw})})
+    call(ENGINE, "ConfigureClient", {"client_id": CID, "config_json": json.dumps({"helper": helper, **kw}),
+                                     "accept_permissions": True})
+
+
+def companion(cid):
+    """The companion as the API reports it, and its container's state."""
+    c = next(c for c in installed(ENGINE, CID)["companions"] if c["companion"]["id"] == cid)
+    return c, c.get("state", {})
 
 
 def install(helper, version):
@@ -183,6 +202,15 @@ with subtest("companion off: only the client, no private network"):
     assert ids("companion") == [] and networks() == [], (ids("companion"), networks())
     assert len(data_volumes()) == 1, data_volumes()
 
+with subtest("turning a companion on needs approval"):
+    c, st = companion("helper")
+    assert not c.get("enabled") and not st, c
+    err = call_fails(ENGINE, "ConfigureClient", {"client_id": CID, "config_json": json.dumps({"helper": "yes"})})
+    assert "helper" in err, err
+    assert json.loads(installed(ENGINE, CID)["config_json"]) == {"helper": "no"}, installed(ENGINE, CID)
+    machine.sleep(7)
+    assert ids("companion") == [], ids("companion")
+
 with subtest("companion on: network, container, env, sandbox"):
     configure("yes", greeting="good day")
     until("client and helper up", all_up)
@@ -210,6 +238,16 @@ with subtest("companion on: network, container, env, sandbox"):
     as_wh(f"test -e {HELPER_RUNTIME}/probe && rm -f {HELPER_RUNTIME}/probe")
     helper_data_ok()
     assert len(data_volumes()) == 2, data_volumes()
+
+with subtest("the API reports the companion and streams its logs"):
+    c, st = companion("helper")
+    assert c.get("enabled") and st["status"] == "CONTAINER_STATUS_RUNNING", c
+    assert st["container_id"] == ids("companion")[0], (st, ids("companion"))
+    out = call(ENGINE, "StreamLogs", {"client_id": CID, "companion_id": "helper", "tail": 200})
+    lines = [m.get("line", "") for m in parse_json_stream(out)]
+    assert "client=page-from-client" in lines, lines
+    assert not [line for line in lines if "compclient" in line], lines
+    assert "compclient version=0.1.0" in logs(ENGINE, CID)
 
 with subtest("a core restart adopts both"):
     before = ids("client") + ids("companion")
@@ -296,6 +334,36 @@ with subtest("uninstall keeping data, then reinstall"):
     install("yes", "0.1.1")
     until("both up after the reinstall", all_up)
     assert helper_boots()[: len(boots)] == boots, (boots, helper_boots())
+
+with subtest("a companion with a device, given as a link"):
+    link = "/dev/test-port"
+    machine.succeed(f"ln -sfn /dev/ttyS1 {link}")
+    want = {"client_id": CID, "config_json": json.dumps({"helper": "no", "port": "yes"}), "accept_permissions": True}
+    err = call_fails(ENGINE, "ConfigureClient", want)
+    assert "needs a path" in err, err
+    call(ENGINE, "ConfigureClient", {**want, "companion_devices": [{"companion_id": "port", "device_paths": [link]}]})
+
+    def port_up():
+        _, st = companion("port")
+        return st.get("status") == "CONTAINER_STATUS_RUNNING" and running("companion") and online()
+    until("the companion with a device", port_up)
+    # The link is kept, the container gets what it points at.
+    assert companion("port")[0]["device_paths"] == [link], companion("port")
+    port = one("companion")
+    assert "PORT=/dev/ttyS1" in port["Config"]["Env"], port["Config"]["Env"]
+    in_container("companion", "echo x > /dev/ttyS1")
+    # A companion left out of a change keeps its paths.
+    call(ENGINE, "ConfigureClient", {**want, "config_json": json.dumps({"helper": "no", "port": "yes", "greeting": "hi"})})
+    assert companion("port")[0]["device_paths"] == [link], companion("port")
+
+    # An unplugged device: the companion reports it, the client stays up.
+    machine.succeed(f"rm {link}")
+    until("the missing device reported", lambda: link in companion("port")[1].get("error", ""))
+    assert running("client") and online(), installed(ENGINE, CID)
+    # Other settings can still be changed.
+    call(ENGINE, "ConfigureClient", {**want, "companion_devices": [{"companion_id": "port", "device_paths": [link]}]})
+    machine.succeed(f"ln -sfn /dev/ttyS1 {link}")
+    until("the device back", lambda: port_up() and not companion("port")[1].get("error"))
 
 with subtest("uninstall deleting data leaves nothing"):
     call(ENGINE, "Uninstall", {"client_id": CID, "data": "DATA_ON_UNINSTALL_DELETE"})

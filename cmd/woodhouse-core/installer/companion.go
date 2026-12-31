@@ -109,6 +109,17 @@ func enabledCompanion(c *InstalledState, id string) *wcat.Companion {
 	return nil
 }
 
+// manifestCompanion is the manifest's companion of that id, enabled or not,
+// else nil.
+func manifestCompanion(manifest *wcat.ClientManifest, id string) *wcat.Companion {
+	for i := range manifest.Companions {
+		if manifest.Companions[i].ID == id {
+			return &manifest.Companions[i]
+		}
+	}
+	return nil
+}
+
 // companionsDir holds the runtime dirs of the client's companions.
 func (m *Manager) companionsDir(clientID string) string {
 	return filepath.Join(m.runtimeDir, "companions", clientID)
@@ -174,8 +185,14 @@ func (m *Manager) buildCompanion(c *InstalledState, comp *wcat.Companion, info e
 		if path == "" {
 			return engine.CreateRequest{}, fmt.Errorf("no path for its %s device", d.Kind)
 		}
-		devices[d.Kind] = path
-		paths = append(paths, path)
+		// Resolved here rather than when stored, so a by-id link that comes
+		// to point elsewhere changes the spec and the container is remade.
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return engine.CreateRequest{}, fmt.Errorf("device %s not found: %w", path, err)
+		}
+		devices[d.Kind] = target
+		paths = append(paths, target)
 	}
 	mounts := []engine.Mount{{Type: "volume", Source: m.dataVolumeName(c.ClientID, comp.ID), Target: dataMount}}
 	env := wcat.CompanionEnv{ClientHost: c.ClientID, Devices: devices}

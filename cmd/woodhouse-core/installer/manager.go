@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -175,20 +173,6 @@ type clientStatus struct {
 type companionStatus struct {
 	pulling bool
 	err     string
-}
-
-// message is the error reported for the client: its own and its companions'.
-func (s clientStatus) message() string {
-	var parts []string
-	if s.err != "" {
-		parts = append(parts, s.err)
-	}
-	for _, id := range slices.Sorted(maps.Keys(s.companions)) {
-		if e := s.companions[id].err; e != "" {
-			parts = append(parts, "companion "+id+": "+e)
-		}
-	}
-	return strings.Join(parts, "; ")
 }
 
 // New loads the desired state and the cached catalogue. It does no network
@@ -634,7 +618,8 @@ func (m *Manager) reconcileAsync(id string) {
 
 // reconcileClient reconciles a client and its enabled companions, or with
 // only set, that companion alone. Each succeeds or fails by itself: a
-// companion that cannot be made does not hold back the client.
+// companion that cannot be made does not hold back the client. The error
+// returned is the client's; a companion's is in its status.
 func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info engine.Info, c *InstalledState, restart bool, only string) error {
 	// The reconcile may have started, stopped or recreated containers.
 	defer m.changed()
@@ -664,7 +649,6 @@ func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info e
 	}
 
 	var clientErr error
-	var companionErrs []error
 	client := func() {
 		if only != "" {
 			return
@@ -701,11 +685,8 @@ func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info e
 				continue
 			}
 			m.setCompanionStatus(c.ClientID, comp.ID, err)
-			if err != nil {
-				companionErrs = append(companionErrs, fmt.Errorf("companion %s: %w", comp.ID, err))
-				if ctx.Err() == nil {
-					log.Warnf("installer: %s: companion %s: %s", c.ClientID, comp.ID, err)
-				}
+			if err != nil && ctx.Err() == nil {
+				log.Warnf("installer: %s: companion %s: %s", c.ClientID, comp.ID, err)
 			}
 		}
 	}
@@ -718,7 +699,7 @@ func (m *Manager) reconcileClient(ctx context.Context, eng engine.Engine, info e
 		helpers()
 		client()
 	}
-	return errors.Join(append([]error{clientErr}, companionErrs...)...)
+	return clientErr
 }
 
 // pullingLocked reports whether a pull is in flight for the container. The

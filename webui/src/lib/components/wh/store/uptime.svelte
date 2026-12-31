@@ -1,15 +1,14 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { ContainerStatus, type InstalledClient } from '$lib/api/v2/clients/install_service_pb';
+	import { ContainerStatus, type ContainerState } from '$lib/api/v2/clients/install_service_pb';
 	import { clock } from '$lib/stores/clock';
 	import { formatDuration, formatTime } from './format';
 
-	let { client }: { client: InstalledClient } = $props();
+	let { state: cs }: { state: ContainerState | undefined } = $props();
 
 	let now = $state(Date.now());
 	onDestroy(clock.subscribe((v) => (now = v)));
 
-	const cs = $derived(client.state);
 	const text = $derived.by(() => {
 		if (!cs) return '';
 		switch (cs.status) {

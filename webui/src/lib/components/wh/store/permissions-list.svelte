@@ -1,17 +1,25 @@
 <script lang="ts">
 	import type { ClientPermissions } from '$lib/api/v2/clients/install_service_pb';
 
-	let { permissions }: { permissions: ClientPermissions | undefined } = $props();
+	let {
+		permissions,
+		// The list is for a companion container, which has no way to core.
+		companion = false
+	}: { permissions: ClientPermissions | undefined; companion?: boolean } = $props();
 
 	const network = $derived.by(() => {
 		switch (permissions?.network) {
 			case 'outbound':
+				if (companion) {
+					return 'Reaches its client on a private network, and can also make outgoing network connections (to the internet and your local network). Incoming connections are not allowed.';
+				}
 				return 'Can make outgoing network connections (to the internet and your local network). Incoming connections are not allowed.';
 			case 'host':
 				return 'Shares the host network. It can see and use every network interface of the host, listen on any port and receive broadcasts.';
 			case 'none':
 			case '':
 			case undefined:
+				if (companion) return 'Only reaches its client, on a private network.';
 				return 'No network access, apart from its private connection to core.';
 		}
 		return `Network access: ${permissions?.network}`;

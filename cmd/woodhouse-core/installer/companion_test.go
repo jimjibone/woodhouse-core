@@ -71,7 +71,7 @@ func (h *harness) installHelper(v wcat.ClientVersion, configJSON string) {
 
 func (h *harness) configure(configJSON string) {
 	h.t.Helper()
-	if _, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{ClientId: exampleID, ConfigJson: configJSON}); err != nil {
+	if _, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{ClientId: exampleID, ConfigJson: configJSON, AcceptPermissions: true}); err != nil {
 		h.t.Fatal(err)
 	}
 	h.settle()
@@ -205,6 +205,11 @@ func TestCompanionDevices(t *testing.T) {
 		h := ready(t, withInfo(engine.Info{Kind: kind, Arch: "amd64", Rootless: true}))
 		h.installHelper(hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1, withDevice)), helperOff)
 		device := h.fakeDevice()
+		// The container gets what the path resolves to.
+		resolved, err := filepath.EvalSymlinks(device)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if _, err := h.m.modify(exampleID, func(c *InstalledState) {
 			c.CompanionDevices = map[string]map[string]string{helperID: {"serial": device}}
 		}); err != nil {
@@ -214,7 +219,7 @@ func TestCompanionDevices(t *testing.T) {
 		h.configure(helperOn)
 		comp := h.container(helperID)
 		hc := comp.req.HostConfig
-		if len(hc.Devices) != 1 || hc.Devices[0].PathOnHost != device || !slices.Contains(comp.req.Env, "PORT="+device) {
+		if len(hc.Devices) != 1 || hc.Devices[0].PathOnHost != resolved || !slices.Contains(comp.req.Env, "PORT="+resolved) {
 			t.Fatalf("devices %+v env %v", hc.Devices, comp.req.Env)
 		}
 		if kind == engine.KindPodman && (hc.Annotations == nil || hc.GroupAdd != nil) ||
@@ -300,9 +305,13 @@ func TestCompanionPullFailure(t *testing.T) {
 	if c := h.container(""); c == nil || c.state != "running" {
 		t.Fatalf("the client was held back: %+v", c)
 	}
-	st := h.list()[exampleID].State
-	if st.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING || st.Error != "companion helper: registry unreachable" {
+	// Each container reports its own error.
+	c := h.list()[exampleID]
+	if st := c.State; st.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING || st.Error != "" {
 		t.Errorf("state = %+v", st)
+	}
+	if st := c.Companions[0].State; st.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_MISSING || st.Error != "registry unreachable" {
+		t.Errorf("companion state = %+v", st)
 	}
 
 	// A companion's pull that works does not clear the client's own error.
@@ -648,7 +657,7 @@ func TestCompanionUpdateApproval(t *testing.T) {
 		config string
 		next   wcat.Companion
 		state  clientsapi.UpdateState
-		paths  bool
+		paths  bool // A companion device path is missing.
 	}{
 		{"new and off", helperOff, helper(helper1), clientsapi.UpdateState_UPDATE_STATE_SCHEDULED, false},
 		{"new and on", helperOn, helper(helper1), clientsapi.UpdateState_UPDATE_STATE_NEEDS_APPROVAL, false},
@@ -660,8 +669,13 @@ func TestCompanionUpdateApproval(t *testing.T) {
 			h.installHelper(first, test.config)
 			h.publish(example(first, hv("1.1.0", v110, wcat.NetworkOutbound, test.next)))
 			u := h.wantState(exampleID, test.state)
-			if u.NeedsDevicePaths != test.paths {
+			// Companion paths never set needs_device_paths.
+			missing := slices.Contains(u.ApprovalReasons, "companion helper needs a path for its serial device")
+			if u.NeedsDevicePaths || missing != test.paths {
 				t.Errorf("update = %+v", u)
+			}
+			if c := u.AvailableCompanions; len(c) != 1 || c[0].Enabled != (test.config == helperOn) || len(c[0].DevicePaths) != len(test.next.Permissions.Devices) {
+				t.Errorf("available companions = %+v", c)
 			}
 			if !test.paths {
 				return
@@ -714,5 +728,399 @@ func TestStateWithoutCompanionFields(t *testing.T) {
 	c := s.Clients[exampleID].clone()
 	if c.CompanionDevices != nil || c.Previous.CompanionDevices != nil || c.Previous.CompanionSnapshots != nil || c.Update.Target.CompanionDevices != nil {
 		t.Errorf("state = %+v", c)
+	}
+}
+
+// --- The API.
+
+// companion returns the companion of the example client as listed.
+func (h *harness) companion() *clientsapi.InstalledCompanion {
+	h.t.Helper()
+	list := h.list()[exampleID].GetCompanions()
+	if len(list) != 1 {
+		h.t.Fatalf("companions = %+v", list)
+	}
+	return list[0]
+}
+
+func helperPaths(paths ...string) []*clientsapi.CompanionDevices {
+	return []*clientsapi.CompanionDevices{{CompanionId: helperID, DevicePaths: paths}}
+}
+
+// badCompanionDevices are companion_devices refused for a client whose helper
+// has one device.
+func badCompanionDevices(device string) map[string][]*clientsapi.CompanionDevices {
+	return map[string][]*clientsapi.CompanionDevices{
+		"has no companion":   {{CompanionId: "nope"}},
+		"is listed twice":    append(helperPaths(device), helperPaths(device)...),
+		"has 0 entries":      helperPaths(),
+		"has 2 entries":      helperPaths(device, device),
+		"must be absolute":   helperPaths("dev/ttyUSB0"),
+		"no such file or di": helperPaths(device + "-gone"),
+	}
+}
+
+func wantRefused(t *testing.T, err error, code codes.Code, text string) {
+	t.Helper()
+	wantCode(t, err, code)
+	if err == nil || !strings.Contains(err.Error(), text) {
+		t.Errorf("error = %v, want %q", err, text)
+	}
+}
+
+// link makes a symlink to a new device, like those in /dev/serial/by-id, and
+// returns both, the device resolved.
+func (h *harness) link() (link, target string) {
+	h.t.Helper()
+	target, err := filepath.EvalSymlinks(h.fakeDevice())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	link = filepath.Join(h.t.TempDir(), "usb-example-radio")
+	if err := os.Symlink(target, link); err != nil {
+		h.t.Fatal(err)
+	}
+	return link, target
+}
+
+func TestCompanionListing(t *testing.T) {
+	h := ready(t)
+	v := hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1, withDevice))
+	h.publish(example(v))
+	resp, err := h.svc.GetCatalogue(bg, &clientsapi.GetCatalogueRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	companions := resp.Clients[0].Versions[0].Companions
+	if len(companions) != 1 {
+		t.Fatalf("companions = %+v", companions)
+	}
+	if c := companions[0]; c.Id != helperID || c.Image != image(helperID, helper1) || c.WebUi != "Helper" ||
+		c.EnabledWhenKey != "mode" || c.EnabledWhenValue != "install" || c.Permissions.Network != wcat.NetworkNone ||
+		len(c.Permissions.Devices) != 1 || c.Permissions.Devices[0].Kind != wcat.DeviceSerial {
+		t.Errorf("companion = %+v", c)
+	}
+
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: helperOff})
+	if c := h.companion(); c.Companion.Id != helperID || c.Enabled || c.State != nil || !reflect.DeepEqual(c.DevicePaths, []string{""}) {
+		t.Errorf("disabled = %+v", c)
+	}
+
+	link, _ := h.link()
+	if _, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{
+		ClientId: exampleID, ConfigJson: helperOn, CompanionDevices: helperPaths(link), AcceptPermissions: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	c := h.companion()
+	if !c.Enabled || !reflect.DeepEqual(c.DevicePaths, []string{link}) ||
+		c.State.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING || c.State.ContainerId != h.container(helperID).id {
+		t.Errorf("enabled = %+v", c)
+	}
+}
+
+func TestCompanionDevicePathsRefused(t *testing.T) {
+	h := ready(t)
+	h.publish(example(hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1, withDevice))))
+	device := h.fakeDevice()
+	for text, devices := range badCompanionDevices(device) {
+		_, err := h.svc.Install(bg, &clientsapi.InstallRequest{ClientId: exampleID, AcceptPermissions: true, ConfigJson: helperOff, CompanionDevices: devices})
+		wantRefused(t, err, codes.InvalidArgument, text)
+	}
+	if h.m.installed(exampleID) != nil {
+		t.Fatal("installed all the same")
+	}
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: helperOn, CompanionDevices: helperPaths(device)})
+	before := h.m.installed(exampleID)
+	for text, devices := range badCompanionDevices(device) {
+		_, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{ClientId: exampleID, ConfigJson: helperOn, CompanionDevices: devices})
+		wantRefused(t, err, codes.InvalidArgument, text)
+	}
+	// An enabled companion cannot do without.
+	_, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{ClientId: exampleID, ConfigJson: helperOn, CompanionDevices: helperPaths("")})
+	wantRefused(t, err, codes.InvalidArgument, "needs a path")
+	if got := h.m.installed(exampleID); !reflect.DeepEqual(got, before) {
+		t.Errorf("state changed: %+v", got)
+	}
+}
+
+func TestCompanionDevicePathsStored(t *testing.T) {
+	h := ready(t)
+	link, _ := h.link()
+	// Given while the companion is off, and not yet in its container.
+	h.installHelper(hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1, withDevice)), helperOff)
+	configure := func(config string, devices []*clientsapi.CompanionDevices) {
+		t.Helper()
+		if _, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{
+			ClientId: exampleID, ConfigJson: config, CompanionDevices: devices, AcceptPermissions: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+	}
+	stored := func(want map[string]map[string]string) {
+		t.Helper()
+		if got := h.m.installed(exampleID).CompanionDevices; !reflect.DeepEqual(got, want) {
+			t.Errorf("stored = %v, want %v", got, want)
+		}
+	}
+	want := map[string]map[string]string{helperID: {"serial": link}}
+	// Cleaned, but not resolved.
+	configure(helperOff, helperPaths(filepath.Dir(link)+"//./"+filepath.Base(link)))
+	stored(want)
+	// Left out: kept.
+	configure(helperOn, nil)
+	stored(want)
+	configure(helperOff, nil)
+	stored(want)
+	// An empty path forgets it.
+	configure(helperOff, helperPaths(""))
+	stored(nil)
+
+	h = ready(t)
+	h.publish(example(hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1, withDevice))))
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: helperOff, CompanionDevices: helperPaths("")})
+	if got := h.m.installed(exampleID).CompanionDevices; got != nil {
+		t.Errorf("stored = %v", got)
+	}
+}
+
+func TestCompanionDeviceLinkResolved(t *testing.T) {
+	h := ready(t)
+	link, first := h.link()
+	h.publish(example(hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1, withDevice))))
+	h.install(&clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: helperOn, CompanionDevices: helperPaths(link)})
+	uses := func(path string) string {
+		t.Helper()
+		comp := h.container(helperID)
+		if comp == nil || len(comp.req.HostConfig.Devices) != 1 || comp.req.HostConfig.Devices[0].PathOnHost != path ||
+			comp.req.HostConfig.Devices[0].PathInContainer != path || !slices.Contains(comp.req.Env, "PORT="+path) {
+			t.Fatalf("companion = %+v, want %s", comp, path)
+		}
+		return comp.id
+	}
+	old := uses(first)
+
+	// The link moves to another device.
+	_, second := h.link()
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(second, link); err != nil {
+		t.Fatal(err)
+	}
+	h.m.ReconcileAll(bg)
+	id := uses(second)
+	if id == old {
+		t.Error("the container was not made again")
+	}
+
+	// Unplugged, and with a change that would remake the container.
+	if err := os.Remove(second); err != nil {
+		t.Fatal(err)
+	}
+	client := h.container("").id
+	h.configure(`{"mode":"install","password":"example-changed"}`)
+	h.m.ReconcileAll(bg)
+	if comp := h.container(helperID); comp == nil || comp.id != id || comp.state != "running" {
+		t.Errorf("the companion was touched: %+v", comp)
+	}
+	c := h.list()[exampleID]
+	if c.State.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING || c.State.Error != "" || c.State.ContainerId == client {
+		t.Errorf("client = %+v", c.State)
+	}
+	if got := c.Companions[0].State.Error; !strings.HasPrefix(got, "device "+link+" not found: ") {
+		t.Errorf("companion error = %q", got)
+	}
+	// The stored path sent again does not have to exist, a new one does.
+	again := func(path string) error {
+		_, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{
+			ClientId: exampleID, ConfigJson: helperOn,
+			CompanionDevices: []*clientsapi.CompanionDevices{{CompanionId: helperID, DevicePaths: []string{path}}},
+		})
+		h.settle()
+		return err
+	}
+	if err := again(link); err != nil {
+		t.Errorf("unplugged and unchanged: %v", err)
+	}
+	wantCode(t, again(link+"-other"), codes.InvalidArgument)
+	// The client did stop, so this is no failure of the call.
+	resp, err := h.svc.StopClient(bg, &clientsapi.StopClientRequest{ClientId: exampleID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.Client.Companions[0].State.Error; !strings.Contains(got, "not found") {
+		t.Errorf("companion error after the stop = %q", got)
+	}
+	if h.container(helperID).state == "running" || h.container("").state == "running" {
+		t.Errorf("not stopped: %v", h.eng.calls)
+	}
+}
+
+func TestCompanionConfigureConsent(t *testing.T) {
+	h := ready(t)
+	h.installHelper(hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1)), helperOff)
+	before := h.m.installed(exampleID)
+	_, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{ClientId: exampleID, ConfigJson: helperOn})
+	wantRefused(t, err, codes.FailedPrecondition, "new companion "+helperID)
+	// An invalid config is that first.
+	_, err = h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{ClientId: exampleID, ConfigJson: `{"mode":"install","extra":1}`})
+	wantCode(t, err, codes.InvalidArgument)
+	h.settle()
+	if got := h.m.installed(exampleID); !reflect.DeepEqual(got, before) || h.container(helperID) != nil {
+		t.Errorf("state changed: %+v", got)
+	}
+
+	h.configure(helperOn)
+	// Nothing more is granted by staying on, or by turning off.
+	for _, config := range []string{`{"mode":"install","password":"example-changed"}`, helperOff} {
+		if _, err := h.svc.ConfigureClient(bg, &clientsapi.ConfigureClientRequest{ClientId: exampleID, ConfigJson: config}); err != nil {
+			t.Errorf("%s: %v", config, err)
+		}
+		h.settle()
+	}
+}
+
+func TestCompanionUpdateConsent(t *testing.T) {
+	h := newUpdateHarness(t)
+	first := hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1, withDevice))
+	h.installHelper(first, helperOff)
+	h.publish(example(first, hv("1.1.0", v110, wcat.NetworkOutbound, helper(helper2, withDevice))))
+	u := h.wantState(exampleID, clientsapi.UpdateState_UPDATE_STATE_SCHEDULED)
+	if c := u.AvailableCompanions; len(c) != 1 || c[0].Enabled || c[0].State != nil || c[0].Companion.Image != image(helperID, helper2) || !reflect.DeepEqual(c[0].DevicePaths, []string{""}) {
+		t.Errorf("available = %+v", c)
+	}
+	before := h.m.installed(exampleID)
+	link, target := h.link()
+	req := &clientsapi.UpdateRequest{ClientId: exampleID, ConfigJson: helperOn, CompanionDevices: helperPaths(link)}
+	_, err := h.svc.Update(bg, req)
+	wantRefused(t, err, codes.FailedPrecondition, "new companion "+helperID)
+	if got := h.m.installed(exampleID); !reflect.DeepEqual(got, before) {
+		t.Errorf("state changed: %+v", got)
+	}
+	for text, devices := range badCompanionDevices(link) {
+		_, err := h.svc.Update(bg, &clientsapi.UpdateRequest{ClientId: exampleID, AcceptPermissions: true, CompanionDevices: devices})
+		wantRefused(t, err, codes.InvalidArgument, text)
+	}
+
+	req.AcceptPermissions = true
+	if _, err := h.svc.Update(bg, req); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	c := h.m.installed(exampleID)
+	if c.Version != "1.1.0" || c.CompanionDevices[helperID]["serial"] != link {
+		t.Fatalf("state = %+v (%s)", c, c.LastUpdateError)
+	}
+	if comp := h.container(helperID); comp == nil || comp.req.HostConfig.Devices[0].PathOnHost != target {
+		t.Errorf("companion = %+v", comp)
+	}
+}
+
+// Paths of companions and devices the new version does not have are dropped,
+// and a companion left out of the request keeps its own.
+func TestCompanionUpdateDevicePaths(t *testing.T) {
+	for name, test := range map[string]struct {
+		next wcat.ClientVersion
+		keep bool
+	}{
+		"kept":              {hv("1.1.0", v110, wcat.NetworkOutbound, helper(helper2, withDevice)), true},
+		"device dropped":    {hv("1.1.0", v110, wcat.NetworkOutbound, helper(helper2)), false},
+		"companion dropped": {hv("1.1.0", v110, wcat.NetworkOutbound), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newUpdateHarness(t)
+			link, _ := h.link()
+			first := hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1, withDevice))
+			h.publish(example(first))
+			h.install(&clientsapi.InstallRequest{ClientId: exampleID, ConfigJson: helperOn, CompanionDevices: helperPaths(link)})
+			h.publish(example(first, test.next))
+			if _, err := h.svc.Update(bg, &clientsapi.UpdateRequest{ClientId: exampleID, AcceptPermissions: true}); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			var want map[string]map[string]string
+			if test.keep {
+				want = map[string]map[string]string{helperID: {"serial": link}}
+			}
+			c := h.m.installed(exampleID)
+			if c.Version != "1.1.0" || !reflect.DeepEqual(c.CompanionDevices, want) {
+				t.Errorf("state = %+v (%s)", c, c.LastUpdateError)
+			}
+		})
+	}
+}
+
+func TestCompanionLogs(t *testing.T) {
+	h := ready(t)
+	h.installHelper(hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1)), helperOff)
+	logs := func(companion string) error {
+		return h.svc.StreamLogs(&clientsapi.StreamLogsRequest{ClientId: exampleID, CompanionId: companion}, &logStream{ctx: bg})
+	}
+	wantCode(t, logs("nope"), codes.NotFound)
+	wantRefused(t, logs(helperID), codes.FailedPrecondition, "turn it off")
+
+	h.eng.pullErr = errors.New("registry unreachable")
+	h.eng.mu.Lock()
+	delete(h.eng.images, image(helperID, helper1))
+	h.eng.mu.Unlock()
+	h.configure(helperOn)
+	wantRefused(t, logs(helperID), codes.FailedPrecondition, "no container yet")
+
+	h.eng.pullErr = nil
+	h.m.ReconcileAll(bg)
+	h.settle()
+	h.eng.clearCalls()
+	for _, companion := range []string{helperID, ""} {
+		if err := logs(companion); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := h.eng.callsWith("logs")
+	if len(calls) != 2 || !strings.HasPrefix(calls[0], "logs "+h.container(helperID).id+" ") || !strings.HasPrefix(calls[1], "logs "+h.container("").id+" ") {
+		t.Errorf("calls = %v", calls)
+	}
+}
+
+func TestCompanionPullProgress(t *testing.T) {
+	h := ready(t)
+	h.publish(example(hv("1.0.0", v100, wcat.NetworkOutbound, helper(helper1))))
+	h.eng.images[image(exampleID, v100)] = true
+	h.eng.pullEvents = []engine.PullEvent{{ID: hexID('a', 12), Status: "Downloading", Current: 10, Total: 100}}
+	release := h.eng.gatePulls()
+	if _, err := h.svc.Install(bg, &clientsapi.InstallRequest{ClientId: exampleID, AcceptPermissions: true, ConfigJson: helperOn}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "progress", func() bool {
+		return h.companion().GetState().GetPull().GetBytesDone() == 10
+	})
+	list := h.list()[exampleID]
+	if st := list.Companions[0].State; st.Status != clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING || st.Pull.BytesTotal != 100 || st.Pull.TotalKnown {
+		t.Errorf("companion state = %+v", st)
+	}
+	waitFor(t, "the client", func() bool {
+		return h.list()[exampleID].State.Status == clientsapi.ContainerStatus_CONTAINER_STATUS_RUNNING
+	})
+	if list = h.list()[exampleID]; list.State.Pull != nil || !anyPulling([]*clientsapi.InstalledClient{list}) {
+		t.Errorf("client = %+v", list)
+	}
+	release()
+	h.settle()
+	if anyPulling([]*clientsapi.InstalledClient{h.list()[exampleID]}) {
+		t.Error("still pulling")
+	}
+
+	// Waiting with no pull running: the client's layers are not the
+	// companion's.
+	if _, err := h.m.modify(exampleID, func(c *InstalledState) { c.Layers = []wcat.ImageLayer{layer('a', 100)} }); err != nil {
+		t.Fatal(err)
+	}
+	h.m.mu.Lock()
+	h.m.setPullingLocked(waiter{exampleID, helperID}, true)
+	h.m.mu.Unlock()
+	if pull := h.companion().State.Pull; pull == nil || pull.BytesTotal != 0 || pull.TotalKnown {
+		t.Errorf("pull = %+v", pull)
 	}
 }

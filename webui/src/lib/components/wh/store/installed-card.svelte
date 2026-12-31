@@ -4,8 +4,10 @@
 	import { Badge } from '$lib/components/ui/badge';
 	import Button from '$lib/components/ui/button/button.svelte';
 	import * as Card from '$lib/components/ui/card';
+	import { companionName } from './companions';
 	import LifecycleButtons from './lifecycle-buttons.svelte';
 	import PullProgress from './pull-progress.svelte';
+	import { statusView } from './status';
 	import StatusBadge from './status-badge.svelte';
 	import UpdateBadge from './update-badge.svelte';
 	import Uptime from './uptime.svelte';
@@ -24,6 +26,17 @@
 	const href = $derived('/settings/store/' + encodeURIComponent(client.clientId));
 	const cs = $derived(client.state);
 	const connected = $derived(paired?.online === true);
+	// Companions that are on and in trouble.
+	const hints = $derived(
+		client.companions.flatMap((ic) => {
+			const s = ic.state;
+			if (!ic.enabled || !s) return [];
+			const down = client.desiredRunning && s.status !== ContainerStatus.RUNNING;
+			if (!down && !s.error) return [];
+			const what = down ? statusView(s.status, true).label : 'Error';
+			return [{ id: ic.companion?.id, text: `${companionName(ic.companion)}: ${what}` }];
+		})
+	);
 </script>
 
 <Card.Root>
@@ -34,7 +47,7 @@
 			>
 			<Badge variant="secondary">{client.kind}</Badge>
 			<span class="text-xs text-muted-foreground">{client.version}</span>
-			<StatusBadge {client} />
+			<StatusBadge state={cs} desiredRunning={client.desiredRunning} />
 			<UpdateBadge {client} />
 			{#if cs?.status === ContainerStatus.RUNNING}
 				<Badge variant="outline" class={connected ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground'}>
@@ -51,12 +64,15 @@
 			<PullProgress pull={client.update.pull} />
 		{/if}
 		<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-			<Uptime {client} />
+			<Uptime state={cs} />
 			{#if (cs?.restartCount ?? 0) > 0}<span>Restarted {cs?.restartCount} times</span>{/if}
 		</div>
 		{#if cs?.error}
 			<p class="text-xs text-destructive break-words">{cs.error}</p>
 		{/if}
+		{#each hints as h (h.id)}
+			<p class="text-xs text-destructive" data-testid="companion-hint">{h.text}</p>
+		{/each}
 	</Card.Content>
 	<Card.Footer class="flex-wrap gap-2">
 		<LifecycleButtons {client} />

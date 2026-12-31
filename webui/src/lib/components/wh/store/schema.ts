@@ -406,3 +406,58 @@ export function buildConfig(schema: ParsedSchema, state: FormState): string {
 	}
 	return Object.keys(out).length === 0 ? '' : JSON.stringify(out);
 }
+
+// --- Live values ---
+
+// The values of the string settings, by key.
+export type ConfigValues = Record<string, string>;
+
+// The "properties" of a schema, even one the form cannot render.
+export function schemaProperties(schemaJson: string | undefined): Record<string, Record<string, unknown>> {
+	const out: Record<string, Record<string, unknown>> = {};
+	try {
+		const root: unknown = JSON.parse(schemaJson ?? '');
+		if (!isObj(root) || !isObj(root.properties)) return out;
+		for (const [k, p] of Object.entries(root.properties)) {
+			if (isObj(p)) out[k] = p;
+		}
+	} catch {
+		// unknown or unreadable schema
+	}
+	return out;
+}
+
+/**
+ * The string values core would see for the form as it stands, counting schema
+ * defaults. A string enum with neither is ''. Keys whose value and default are
+ * both unknown are left out.
+ */
+export function liveValues(schema: ParsedSchema, state: FormState, schemaJson: string | undefined): ConfigValues {
+	const out: ConfigValues = {};
+	if (schema.rawWhole) {
+		for (const [k, p] of Object.entries(schemaProperties(schemaJson))) {
+			if (typeof p.default === 'string') out[k] = p.default;
+			else if (p.type === 'string') out[k] = '';
+		}
+		let cfg: unknown;
+		try {
+			cfg = JSON.parse(state.rawText);
+		} catch {
+			return out;
+		}
+		if (!isObj(cfg)) return out;
+		for (const [k, v] of Object.entries(cfg)) {
+			if (v !== null) out[k] = str(v);
+		}
+		return out;
+	}
+	for (const [k, v] of Object.entries(state.extra)) {
+		if (typeof v === 'string') out[k] = v;
+	}
+	for (const f of schema.fields) {
+		if (f.kind !== 'string') continue;
+		const e = state.entries[f.key];
+		out[f.key] = e && included(f, e) && e.text !== '' ? e.text : (f.default ?? '');
+	}
+	return out;
+}

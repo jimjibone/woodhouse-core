@@ -8,7 +8,11 @@
 	import { Badge } from '$lib/components/ui/badge';
 	import Button from '$lib/components/ui/button/button.svelte';
 	import * as Card from '$lib/components/ui/card';
+	import { NativeSelect } from '$lib/components/ui/native-select';
 	import { Skeleton } from '$lib/components/ui/skeleton';
+	import CompanionList from '$lib/components/wh/store/companion-list.svelte';
+	import CompanionPermissions from '$lib/components/wh/store/companion-permissions.svelte';
+	import { companionName } from '$lib/components/wh/store/companions';
 	import { formatTime } from '$lib/components/wh/store/format';
 	import FirewallSection from '$lib/components/wh/store/firewall-section.svelte';
 	import LifecycleButtons from '$lib/components/wh/store/lifecycle-buttons.svelte';
@@ -53,6 +57,16 @@
 		client ? clients.find((c) => c.id === (client.woodhouseClientId || client.clientId)) : undefined
 	);
 	const cs = $derived(client?.state);
+
+	const companions = $derived((client?.companions ?? []).flatMap((ic) => (ic.companion ? [ic.companion] : [])));
+	const enabledCompanions = $derived((client?.companions ?? []).filter((ic) => ic.enabled));
+	// Whose logs are shown: '' is the client. A companion that is turned off
+	// falls back to the client.
+	let chosenLogs = $state('');
+	const logsId = $derived(enabledCompanions.some((ic) => ic.companion?.id === chosenLogs) ? chosenLogs : '');
+	const logsState = $derived(
+		logsId ? enabledCompanions.find((ic) => ic.companion?.id === logsId)?.state : client?.state
+	);
 
 	// The schema of the installed version. undefined (unknown) edits the
 	// config as JSON instead.
@@ -106,7 +120,7 @@
 					<h2 class="text-lg font-semibold">{client.name || client.clientId}</h2>
 					<Badge variant="secondary">{client.kind}</Badge>
 					<span class="text-sm text-muted-foreground">{client.version}</span>
-					<StatusBadge {client} />
+					<StatusBadge state={cs} desiredRunning={client.desiredRunning} />
 					<UpdateBadge {client} />
 					{#if cs?.status === ContainerStatus.RUNNING}
 						<Badge
@@ -118,7 +132,7 @@
 					{/if}
 				</div>
 				<div class="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
-					<Uptime {client} />
+					<Uptime state={cs} />
 					{#if (cs?.restartCount ?? 0) > 0}<span>Restarted {cs?.restartCount} times</span>{/if}
 				</div>
 			</div>
@@ -162,6 +176,13 @@
 			</Card.Content>
 		</Card.Root>
 
+		{#if companions.length > 0}
+			<Card.Root id="companions">
+				<Card.Header><Card.Title class="text-base">Companions</Card.Title></Card.Header>
+				<Card.Content><CompanionList {client} {schemaJson} /></Card.Content>
+			</Card.Root>
+		{/if}
+
 		<Card.Root id="updates">
 			<Card.Header><Card.Title class="text-base">Updates</Card.Title></Card.Header>
 			<Card.Content>
@@ -173,7 +194,12 @@
 
 		<Card.Root>
 			<Card.Header><Card.Title class="text-base">Permissions</Card.Title></Card.Header>
-			<Card.Content><PermissionsList permissions={client.permissions} /></Card.Content>
+			<Card.Content class="grid gap-4">
+				<PermissionsList permissions={client.permissions} />
+				{#if companions.length > 0}
+					<CompanionPermissions {companions} {schemaJson} />
+				{/if}
+			</Card.Content>
 		</Card.Root>
 
 		{#if (client.permissions?.ports ?? []).length > 0}
@@ -198,8 +224,22 @@
 
 		<Card.Root id="logs">
 			<Card.Header><Card.Title class="text-base">Logs</Card.Title></Card.Header>
-			<Card.Content>
-				<LogsView clientId={client.clientId} restartToken={(cs?.containerId ?? '') + ':' + (cs?.startedAtMs ?? 0n)} />
+			<Card.Content class="grid gap-2">
+				{#if enabledCompanions.length > 0}
+					<div>
+						<NativeSelect aria-label="Container" value={logsId} onchange={(e) => (chosenLogs = e.currentTarget.value)}>
+							<option value="">{client.name || client.clientId}</option>
+							{#each enabledCompanions as ic (ic.companion?.id)}
+								<option value={ic.companion?.id}>{companionName(ic.companion)}</option>
+							{/each}
+						</NativeSelect>
+					</div>
+				{/if}
+				<LogsView
+					clientId={client.clientId}
+					companionId={logsId}
+					restartToken={(logsState?.containerId ?? '') + ':' + (logsState?.startedAtMs ?? 0n)}
+				/>
 			</Card.Content>
 		</Card.Root>
 	{/if}

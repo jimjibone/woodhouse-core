@@ -12,9 +12,12 @@
 	import { NativeSelect } from '$lib/components/ui/native-select';
 	import Dialog from '$lib/components/wh/ui/dialog.svelte';
 	import { InstallServiceClient, errorMessage, isAlreadyExists, isInvalidArgument } from '$lib/stores/install-client';
+	import CompanionDevicePaths from './companion-device-paths.svelte';
+	import CompanionPermissions from './companion-permissions.svelte';
+	import { companionDeviceList, companionDevicePaths, companionOn } from './companions';
 	import DevicePaths from './device-paths.svelte';
 	import PermissionsList from './permissions-list.svelte';
-	import { parseSchema } from './schema';
+	import { parseSchema, type ConfigValues } from './schema';
 	import SettingsForm from './settings-form.svelte';
 	import { isUsable, newestCompatible } from './versions';
 
@@ -31,6 +34,9 @@
 	let woodhouseClientId = $state('');
 	let accepted = $state(false);
 	let devicePaths = $state<string[]>([]);
+	let companionPaths = $state<Record<string, string[]>>({});
+	// The string settings as currently entered.
+	let values = $state<ConfigValues>({});
 	let showDeviceErrors = $state(false);
 	let stepIndex = $state(0);
 	let busy = $state(false);
@@ -46,13 +52,21 @@
 	const devices = $derived(ver?.permissions?.devices ?? []);
 	const parsed = $derived(parseSchema(ver?.configSchemaJson));
 	const hasSettings = $derived(parsed.fields.length > 0 || parsed.rawWhole);
+	const companions = $derived(ver?.companions ?? []);
+	// Companions the entered settings turn on, that need devices.
+	const deviceCompanions = $derived(
+		companions.filter((c) => companionOn(c, values) && companionDeviceList(c).length > 0)
+	);
+	const hasDevices = $derived(devices.length > 0 || deviceCompanions.length > 0);
 	const steps = $derived<Step[]>([
 		'permissions',
 		...(hasSettings ? (['settings'] as Step[]) : []),
-		...(devices.length > 0 ? (['devices'] as Step[]) : [])
+		...(hasDevices ? (['devices'] as Step[]) : [])
 	]);
-	const step = $derived(steps[Math.min(stepIndex, steps.length - 1)]);
-	const last = $derived(stepIndex >= steps.length - 1);
+	// The number of steps changes with the settings.
+	const current = $derived(Math.min(stepIndex, steps.length - 1));
+	const step = $derived(steps[current]);
+	const last = $derived(current >= steps.length - 1);
 	const effectiveId = $derived(woodhouseClientId.trim() || entry.id);
 
 	const onVersionChange = () => {
@@ -60,6 +74,8 @@
 		accepted = false;
 		stepIndex = 0;
 		devicePaths = [];
+		companionPaths = {};
+		values = {};
 		error = '';
 		settingsError = '';
 	};
@@ -83,7 +99,8 @@
 			configJson = cfg;
 		}
 		const paths = devices.map((_, i) => (devicePaths[i] ?? '').trim());
-		if (paths.some((p) => p === '')) {
+		const helpers = companionDevicePaths(deviceCompanions, companionPaths);
+		if (paths.some((p) => p === '') || !helpers.complete) {
 			showDeviceErrors = true;
 			goTo('devices');
 			return;
@@ -96,6 +113,7 @@
 				version,
 				configJson,
 				devicePaths: paths,
+				companionDevices: helpers.list,
 				acceptPermissions: accepted,
 				woodhouseClientId: adopt ? (takeover ?? effectiveId) : woodhouseClientId.trim()
 			});
@@ -121,7 +139,7 @@
 		// Settings are checked before moving on, not only at Install.
 		if (step === 'settings' && form?.submit() === undefined) return;
 		if (last) install(false);
-		else stepIndex += 1;
+		else stepIndex = current + 1;
 	};
 </script>
 
@@ -147,7 +165,7 @@
 	{/if}
 	<div class:hidden={!!takeover} class="grid gap-4">
 		<div class="text-xs text-muted-foreground">
-			Step {Math.min(stepIndex, steps.length - 1) + 1} of {steps.length}
+			Step {current + 1} of {steps.length}
 			{#if version}- version {version}{/if}
 		</div>
 
@@ -159,6 +177,13 @@
 				</p>
 				<PermissionsList permissions={ver?.permissions} />
 			</div>
+
+			{#if companions.length > 0}
+				<div class="grid gap-2">
+					<h3 class="text-sm font-semibold">Companions</h3>
+					<CompanionPermissions {companions} schemaJson={ver?.configSchemaJson} />
+				</div>
+			{/if}
 
 			<Field.Field orientation="horizontal">
 				<Checkbox id="accept-permissions" bind:checked={accepted} />
@@ -210,16 +235,31 @@
 			<div class:hidden={step !== 'settings'} class="grid gap-3">
 				<h3 class="text-sm font-semibold">Settings</h3>
 				{#key version}
-					<SettingsForm bind:this={form} schemaJson={ver?.configSchemaJson} serverError={settingsError} />
+					<SettingsForm
+						bind:this={form}
+						schemaJson={ver?.configSchemaJson}
+						serverError={settingsError}
+						onValues={(v) => (values = v)}
+					/>
 				{/key}
 			</div>
 		{/if}
 
-		{#if devices.length > 0}
+		{#if hasDevices}
 			<div class:hidden={step !== 'devices'} class="grid gap-3">
 				<h3 class="text-sm font-semibold">Devices</h3>
-				<p class="text-sm text-muted-foreground">Which host device is given to the client for each permission.</p>
-				<DevicePaths {devices} bind:paths={devicePaths} showErrors={showDeviceErrors} />
+				<p class="text-sm text-muted-foreground">
+					Which host device is given to {deviceCompanions.length > 0 ? 'each container' : 'the client'} for each permission.
+				</p>
+				{#if devices.length > 0}
+					<div class="grid gap-2">
+						{#if deviceCompanions.length > 0}
+							<h4 class="text-sm font-medium">{entry.name || entry.id}</h4>
+						{/if}
+						<DevicePaths {devices} bind:paths={devicePaths} showErrors={showDeviceErrors} />
+					</div>
+				{/if}
+				<CompanionDevicePaths companions={deviceCompanions} bind:paths={companionPaths} showErrors={showDeviceErrors} />
 			</div>
 		{/if}
 
@@ -227,8 +267,10 @@
 
 		<div class="flex justify-end gap-2">
 			<Button class="cursor-pointer" variant="outline" disabled={busy} onclick={() => (open = false)}>Cancel</Button>
-			{#if stepIndex > 0}
-				<Button class="cursor-pointer" variant="outline" disabled={busy} onclick={() => (stepIndex -= 1)}>Back</Button>
+			{#if current > 0}
+				<Button class="cursor-pointer" variant="outline" disabled={busy} onclick={() => (stepIndex = current - 1)}
+					>Back</Button
+				>
 			{/if}
 			<Button class="cursor-pointer" disabled={busy || !accepted || !ver} onclick={next}>
 				{last ? (busy ? 'Installing...' : 'Install') : 'Next'}

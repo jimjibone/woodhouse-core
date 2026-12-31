@@ -9,7 +9,12 @@
 
 	// restartToken changes whenever the client's container restarts; the
 	// stream then starts again (it ends when the container stops).
-	let { clientId, restartToken }: { clientId: string; restartToken: string } = $props();
+	// companionId selects a companion's container; restartToken is then its.
+	let {
+		clientId,
+		companionId = '',
+		restartToken
+	}: { clientId: string; companionId?: string; restartToken: string } = $props();
 
 	const MAX_LINES = 5000;
 	const TAIL = 200;
@@ -46,15 +51,15 @@
 	// replaced by every installed-list message (heartbeats included). A
 	// derived string only changes when its value does, so the stream is only
 	// restarted on a new client or a container restart.
-	const streamKey = $derived(`${clientId}\n${restartToken}`);
+	const streamKey = $derived(`${clientId}\n${companionId}\n${restartToken}`);
 
 	$effect(() => {
 		void streamKey;
 		// Nothing the stream reads is a dependency: only streamKey is.
-		return untrack(() => follow(clientId));
+		return untrack(() => follow(clientId, companionId));
 	});
 
-	const follow = (clientId: string) => {
+	const follow = (clientId: string, companionId: string) => {
 		const ctrl = new AbortController();
 		let pending: Line[] = [];
 		let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -86,7 +91,7 @@
 					lines = [];
 					pending = [];
 					const stream = InstallServiceClient.streamLogs(
-						{ clientId, tail: TAIL, follow: true, timestamps: true },
+						{ clientId, companionId, tail: TAIL, follow: true, timestamps: true },
 						{ signal: ctrl.signal }
 					);
 					for await (const l of stream) {

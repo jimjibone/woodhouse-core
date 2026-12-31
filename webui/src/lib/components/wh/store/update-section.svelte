@@ -7,11 +7,15 @@
 	import * as Field from '$lib/components/ui/field';
 	import { Switch } from '$lib/components/ui/switch';
 	import { InstallServiceClient, errorMessage, isInvalidArgument } from '$lib/stores/install-client';
+	import CompanionDevicePaths from './companion-device-paths.svelte';
+	import CompanionPermissions from './companion-permissions.svelte';
+	import { companionDeviceList, companionDevicePaths, liveCompanionOn } from './companions';
 	import DevicePaths from './device-paths.svelte';
 	import { formatTime } from './format';
 	import PermissionsList from './permissions-list.svelte';
 	import PullProgress from './pull-progress.svelte';
 	import RollbackDialog from './rollback-dialog.svelte';
+	import type { ConfigValues } from './schema';
 	import SettingsForm from './settings-form.svelte';
 
 	// The body of the Updates card. Mount it again (with {#key}) when the
@@ -51,6 +55,24 @@
 
 	const newDevices = $derived(u?.availablePermissions?.devices ?? []);
 	const increase = $derived(u?.permissionIncrease ?? []);
+	// The string settings of the needs_config form, once it reports.
+	let values = $state<ConfigValues | undefined>(undefined);
+	let companionPaths = $state<Record<string, string[]>>({});
+	// The companions the new version would run.
+	const onCompanions = $derived(
+		(u?.availableCompanions ?? []).filter((ic) =>
+			liveCompanionOn(ic, u?.needsConfig ? values : undefined, u?.availableConfigSchemaJson || undefined)
+		)
+	);
+	const companions = $derived(onCompanions.flatMap((ic) => (ic.companion ? [ic.companion] : [])));
+	// Those still missing a device path.
+	const deviceCompanions = $derived(
+		onCompanions.flatMap((ic) =>
+			ic.companion && companionDeviceList(ic.companion).some((_, i) => !ic.devicePaths[i]) ? [ic.companion] : []
+		)
+	);
+	const askOwnDevices = $derived(u?.needsDevicePaths === true && newDevices.length > 0);
+
 	const reasons = $derived(u?.approvalReasons ?? []);
 	// Approval reasons that are not the permission increase.
 	const otherReasons = $derived(reasons.filter((r) => !increase.includes(r)));
@@ -72,6 +94,11 @@
 				return;
 			}
 		}
+		const helpers = companionDevicePaths(ustate === UpdateState.NEEDS_APPROVAL ? deviceCompanions : [], companionPaths);
+		if (!helpers.complete) {
+			showDeviceErrors = true;
+			return;
+		}
 		busy = true;
 		try {
 			await InstallServiceClient.update({
@@ -79,6 +106,7 @@
 				version: u?.availableVersion ?? '',
 				acceptPermissions: approve,
 				devicePaths,
+				companionDevices: helpers.list,
 				configJson
 			});
 			toast.success(`${label} updated to ${u?.availableVersion}`);
@@ -205,11 +233,30 @@
 				<h3 class="text-sm font-semibold">Permissions of version {u?.availableVersion}</h3>
 				<PermissionsList permissions={u?.availablePermissions} />
 			</div>
-			{#if u?.needsDevicePaths && newDevices.length > 0}
+			{#if companions.length > 0}
+				<div class="grid gap-2">
+					<h3 class="text-sm font-semibold">Companions of version {u?.availableVersion}</h3>
+					<CompanionPermissions {companions} schemaJson={u?.availableConfigSchemaJson || undefined} />
+				</div>
+			{/if}
+			{#if askOwnDevices || deviceCompanions.length > 0}
 				<div class="grid gap-2">
 					<h3 class="text-sm font-semibold">Devices</h3>
-					<p class="text-sm text-muted-foreground">Which host device is given to the client for each permission.</p>
-					<DevicePaths devices={newDevices} bind:paths showErrors={showDeviceErrors} />
+					<p class="text-sm text-muted-foreground">
+						Which host device is given to {deviceCompanions.length > 0 ? 'each container' : 'the client'} for each permission.
+					</p>
+					{#if askOwnDevices}
+						{#if deviceCompanions.length > 0}
+							<h4 class="text-sm font-medium">{label}</h4>
+						{/if}
+						<DevicePaths devices={newDevices} bind:paths showErrors={showDeviceErrors} />
+					{/if}
+					<CompanionDevicePaths
+						companions={deviceCompanions}
+						prefill={u?.availableCompanions}
+						bind:paths={companionPaths}
+						showErrors={showDeviceErrors}
+					/>
 				</div>
 			{/if}
 			{#if u?.needsConfig}
@@ -223,6 +270,7 @@
 						schemaJson={u.availableConfigSchemaJson || undefined}
 						configJson={client.configJson}
 						serverError={settingsError}
+						onValues={(v) => (values = v)}
 					/>
 				</div>
 			{/if}

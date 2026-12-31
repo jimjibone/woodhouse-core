@@ -204,14 +204,14 @@ func (p *pullProgress) eta(now time.Time) time.Duration {
 	return time.Duration(float64(total-done) / rate * float64(time.Second))
 }
 
-// pullProgress is the progress of the pull a client is waiting for. Before
+// pullProgress is the progress of the pull a container is waiting for. Before
 // the pull has events it is zero bytes done, of the catalogue's total if
-// that is known.
-func (m *Manager) pullProgress(id string) *clientsapi.PullProgress {
+// that is known, which it only is for a client's own image.
+func (m *Manager) pullProgress(w waiter) *clientsapi.PullProgress {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, p := range m.pulls {
-		if !p.waiting[waiter{client: id}] {
+		if !p.waiting[w] {
 			continue
 		}
 		done, total := p.prog.bytes()
@@ -223,7 +223,7 @@ func (m *Manager) pullProgress(id string) *clientsapi.PullProgress {
 		}
 	}
 	out := &clientsapi.PullProgress{}
-	if c, ok := m.state.Clients[id]; ok && len(c.Layers) > 0 {
+	if c, ok := m.state.Clients[w.client]; ok && w.companion == "" && len(c.Layers) > 0 {
 		for _, l := range c.Layers {
 			out.BytesTotal += l.Size
 		}

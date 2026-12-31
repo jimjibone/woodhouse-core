@@ -34,6 +34,11 @@ func anyPulling(list []*clientsapi.InstalledClient) bool {
 		if c.GetState().GetStatus() == clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING || c.GetUpdate().GetPull() != nil {
 			return true
 		}
+		for _, comp := range c.GetCompanions() {
+			if comp.GetState().GetStatus() == clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING {
+				return true
+			}
+		}
 	}
 	return false
 }

@@ -216,8 +216,8 @@ func (m *Manager) assess(c *InstalledState, cand *wcat.ClientVersion) updateEval
 	companions, _ := cand.Manifest.EnabledCompanions(c.ConfigJSON)
 	for _, comp := range companions {
 		for _, d := range comp.Permissions.Devices {
+			// Not needsPaths, which is about the client's own devices.
 			if c.CompanionDevices[comp.ID][d.Kind] == "" {
-				ev.needsPaths = true
 				ev.reasons = append(ev.reasons, fmt.Sprintf("companion %s needs a path for its %s device", comp.ID, d.Kind))
 			}
 		}
@@ -443,7 +443,7 @@ func targetFor(v *wcat.ClientVersion, info engine.Info, configJSON string, devic
 		ConfigJSON:  configJSON,
 		DevicePaths: append([]string(nil), devices...),
 
-		CompanionDevices: cloneDevices(companionDevices),
+		CompanionDevices: pruneCompanionDevices(&v.Manifest, companionDevices),
 	}
 }
 

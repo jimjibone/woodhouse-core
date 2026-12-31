@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	clientsapi "github.com/jimjibone/woodhouse-api/go/v2/clients"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	wcat "github.com/woodhouseio/woodhouse-sign/catalogue"
 )
@@ -73,6 +74,76 @@ func resolveDevices(manifest *wcat.ClientManifest, paths []string) ([]string, er
 		resolved = append(resolved, real)
 	}
 	return resolved, nil
+}
+
+// pruneCompanionDevices copies the paths of the companions and device kinds
+// the manifest has; nil if there are none.
+func pruneCompanionDevices(manifest *wcat.ClientManifest, devices map[string]map[string]string) map[string]map[string]string {
+	var out map[string]map[string]string
+	for _, comp := range manifest.Companions {
+		kept := map[string]string{}
+		for _, d := range comp.Permissions.Devices {
+			if path := devices[comp.ID][d.Kind]; path != "" {
+				kept[d.Kind] = path
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		if out == nil {
+			out = map[string]map[string]string{}
+		}
+		out[comp.ID] = kept
+	}
+	return out
+}
+
+// mergeCompanionDevices lays the given paths over the stored ones, for the
+// companions of manifest: a companion left out keeps its paths, and an empty
+// path means none. Paths are not resolved, so that /dev/serial/by-id links
+// are kept; see buildCompanion.
+func mergeCompanionDevices(manifest *wcat.ClientManifest, stored map[string]map[string]string, given []*clientsapi.CompanionDevices) (map[string]map[string]string, error) {
+	merged := pruneCompanionDevices(manifest, stored)
+	if merged == nil {
+		merged = map[string]map[string]string{}
+	}
+	seen := map[string]bool{}
+	for _, g := range given {
+		id := g.GetCompanionId()
+		comp := manifestCompanion(manifest, id)
+		if comp == nil {
+			return nil, &errInvalidConfig{fmt.Sprintf("companion_devices: the client has no companion %q", id)}
+		}
+		if seen[id] {
+			return nil, &errInvalidConfig{fmt.Sprintf("companion_devices: companion %q is listed twice", id)}
+		}
+		seen[id] = true
+		paths, want := g.GetDevicePaths(), comp.Permissions.Devices
+		if len(paths) != len(want) {
+			return nil, &errInvalidConfig{fmt.Sprintf("companion %q: device_paths has %d entries, it declares %d devices", id, len(paths), len(want))}
+		}
+		set := map[string]string{}
+		for i, path := range paths {
+			if path == "" {
+				continue
+			}
+			if !filepath.IsAbs(path) {
+				return nil, &errInvalidConfig{fmt.Sprintf("companion %q: device path %q must be absolute", id, path)}
+			}
+			path = filepath.Clean(path)
+			// A path that is not new may be of a device that is unplugged
+			// now, which must not hold up other changes.
+			if path != stored[id][want[i].Kind] {
+				if _, err := os.Stat(path); err != nil {
+					return nil, &errInvalidConfig{fmt.Sprintf("companion %q: device path %q: %s", id, path, err)}
+				}
+			}
+			set[want[i].Kind] = path
+		}
+		merged[id] = set
+	}
+	// Drops the companions left with no path.
+	return pruneCompanionDevices(manifest, merged), nil
 }
 
 // canonicalConfig returns configJSON re-encoded with sorted keys and no

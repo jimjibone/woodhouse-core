@@ -400,7 +400,7 @@
         skipTypeCheck = true;
         skipLint = true;
         nodes.machine = { ... }: {
-          imports = [ node ];
+          imports = [ companionsNode ];
           networking.firewall.allowedTCPPorts = [ 4000 4080 ];
           virtualisation.forwardPorts = [
             { from = "host"; host.address = "127.0.0.1"; host.port = 14080; guest.port = 4080; }

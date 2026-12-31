@@ -8,14 +8,25 @@
 	import { NativeSelect } from '$lib/components/ui/native-select';
 	import { Switch } from '$lib/components/ui/switch';
 	import { Textarea } from '$lib/components/ui/textarea';
-	import { buildConfig, initialState, parseSchema, rowKey, validate, type FormField, type FormState } from './schema';
+	import {
+		buildConfig,
+		initialState,
+		liveValues,
+		parseSchema,
+		rowKey,
+		validate,
+		type ConfigValues,
+		type FormField,
+		type FormState
+	} from './schema';
 
 	// Renders a client's settings from its config_schema_json. Mount it again
 	// (with {#key}) to start over with a different schema or config.
 	let {
 		schemaJson,
 		configJson = '',
-		serverError = ''
+		serverError = '',
+		onValues
 	}: {
 		// undefined: the schema is not known, edit the config as raw JSON.
 		schemaJson: string | undefined;
@@ -23,6 +34,8 @@
 		configJson?: string;
 		// A validation error from core (InvalidArgument), shown on the form.
 		serverError?: string;
+		// Called with the string settings, defaults counted, as they are edited.
+		onValues?: (values: ConfigValues) => void;
 	} = $props();
 
 	const id = $props.id();
@@ -31,6 +44,13 @@
 	let fstate = $state<FormState>(untrack(() => initialState(schema, configJson)));
 	let showErrors = $state(false);
 	const errors = $derived(showErrors ? validate(schema, fstate) : {});
+
+	const values = $derived(liveValues(schema, fstate, schemaJson));
+	$effect(() => {
+		const v = values;
+		// What the callback reads must not become a dependency.
+		untrack(() => onValues?.(v));
+	});
 
 	/** True when the schema has nothing to configure. */
 	export const empty = schema.fields.length === 0 && !schema.rawWhole;

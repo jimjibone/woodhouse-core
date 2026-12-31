@@ -27,6 +27,10 @@
 # 0.1.2, which adds UDP port 9770, so it needs approval. Updating either
 # works: the images exist (0.1.3 is a build that never connects, not offered).
 
+# COMP has companions (helper containers) that its settings turn on: a helper,
+# one that needs a serial device (/dev/ttyS1 exists) and one that keeps
+# crashing. Its 0.1.1 adds one that always runs and needs a device.
+
 CLIENT = "woodhouse-testclient"
 NONET = "woodhouse-testclient-nonet"
 RAKO = "woodhouse-rako"
@@ -34,6 +38,7 @@ UPD_AUTO = "woodhouse-testclient-update"
 UPD_APPROVAL = "woodhouse-testclient-update-approval"
 UPD_REPO = "localhost:5000/woodhouse/updclient"
 UPD_CONFIG = '{"read_only": true}'
+COMP = "woodhouse-testclient-companions"
 PORTS = "woodhouse-testclient-ports"
 CLASH = "woodhouse-testclient-clash"
 AGENT_SOCKET = f"{RUNTIME}/fake-agent.sock"
@@ -118,6 +123,48 @@ def upd_entry(client_id, name, network, versions):
     ]}
 
 
+comp_refs = {v: push_image(f"/etc/compclient-image-{v}", "localhost:5000/woodhouse/compclient", v)
+             for v in ["0.1.0", "0.1.1"]}
+helper_ref = push_image("/etc/helper-image-1", "localhost:5000/woodhouse/helper", "1")
+crash_ref = push_image("/etc/helper-image-3", "localhost:5000/woodhouse/helper", "3")
+
+
+def comp_entry():
+    """A client with companions turned on by its settings. 0.1.1 adds one that
+    always runs and needs a device, so that update needs approval."""
+    def comp(cid, image, name="", devices=(), key="", network="none"):
+        out = {"id": cid, "image": image, "permissions": {"network": network, "devices": list(devices)},
+               "config_schema": {}, "env": {"CLIENT_URL": "http://{{.Client.Host}}:1883/index.html"}}
+        if name:
+            out["web_ui"] = name
+        if key:
+            out["enabled_when"] = {"key": key, "equals": "install"}
+        return out
+
+    def option(title, default="none"):
+        return {"type": "string", "title": title, "enum": ["none", "install"], "default": default}
+
+    serial = {"kind": "serial", "description": "Test port"}
+    companions = [
+        comp("helper", helper_ref, "Test helper", key="helper", network="outbound"),
+        comp("port", helper_ref, devices=[serial], key="port"),
+        comp("crasher", crash_ref, key="crasher"),
+    ]
+    schema = {"type": "object", "additionalProperties": False, "properties": {
+        "helper": option("Helper"), "port": option("Port helper"), "crasher": option("Crashing helper"),
+    }}
+
+    def version(v, companions):
+        return {"version": v, "image": comp_refs[v], "published": "2026-01-01T00:00:00Z", "manifest": {
+            **manifest(COMP, "Test client with companions", "outbound", [], schema),
+            "core_api": ">=2.1 <3", "companions": companions,
+        }}
+    return {"id": COMP, "versions": [
+        version("0.1.0", companions),
+        version("0.1.1", companions + [comp("recorder", helper_ref, "Test recorder", devices=[serial])]),
+    ]}
+
+
 publish_catalogue([
     entry(CLIENT, image_ref, "1.0.0", manifest(
         CLIENT, "Test client", "outbound",
@@ -138,6 +185,7 @@ publish_catalogue([
     entry(CLASH, image_ref, "1.0.0", manifest(
         CLASH, "Test client clashing on a port", "host", [], {"type": "object", "properties": {}},
         [{"protocol": "udp", "port": 9762, "description": "Other replies"}])),
+    comp_entry(),
     upd_entry(UPD_AUTO, "Test client with an update", "outbound", [("0.1.0", None), ("0.1.1", None)]),
     upd_entry(UPD_APPROVAL, "Test client with an update needing approval", "host", [
         ("0.1.0", None),

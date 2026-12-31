@@ -60,6 +60,7 @@ func (m *Manager) updateView(c *InstalledState, container *clientsapi.ContainerS
 	out.AvailableVersion = ev.cand.Version
 	out.AvailableImage = ev.cand.Image
 	out.AvailablePermissions = permissionsPB(ev.cand.Manifest.Permissions)
+	out.AvailableCompanions = companionsPB(&ev.cand.Manifest, c.ConfigJSON, c.CompanionDevices)
 	out.PermissionIncrease = ev.growth
 	out.ApprovalReasons = ev.reasons
 	out.NeedsDevicePaths = ev.needsPaths
@@ -179,11 +180,22 @@ func (s *Service) Update(ctx context.Context, req *clientsapi.UpdateRequest) (*c
 		}
 	}
 
-	if err := m.checkCompanions(id, &cand.Manifest, configJSON, c.CompanionDevices); err != nil {
+	companionDevices, err := mergeCompanionDevices(&cand.Manifest, c.CompanionDevices, req.GetCompanionDevices())
+	if err != nil {
 		return nil, fail(ctx, err)
 	}
+	if err := m.checkCompanions(id, &cand.Manifest, configJSON, companionDevices); err != nil {
+		return nil, fail(ctx, err)
+	}
+	// The reasons above are judged with the current config; new settings can
+	// turn on more.
+	if !req.GetAcceptPermissions() {
+		if growth := wcat.PermissionGrowth(onlyEnabled(c.Manifest, c.ConfigJSON), onlyEnabled(cand.Manifest, configJSON)); len(growth) > 0 {
+			return nil, status.Errorf(codes.FailedPrecondition, "the update to %s needs approval (set accept_permissions): %s", cand.Version, strings.Join(growth, "; "))
+		}
+	}
 
-	target := targetFor(cand, info, configJSON, devices, c.CompanionDevices)
+	target := targetFor(cand, info, configJSON, devices, companionDevices)
 	if err := m.beginUpdate(id, target, false, noSnapshot); err != nil {
 		return nil, err
 	}

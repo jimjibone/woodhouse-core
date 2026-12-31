@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -162,6 +163,38 @@ func (s *Service) GetEngineStatus(ctx context.Context, _ *clientsapi.GetEngineSt
 	return resp, nil
 }
 
+func companionPB(c wcat.Companion) *clientsapi.Companion {
+	out := &clientsapi.Companion{
+		Id:          c.ID,
+		Image:       c.Image,
+		Permissions: permissionsPB(c.Permissions),
+		WebUi:       c.WebUI,
+	}
+	if w := c.EnabledWhen; w != nil {
+		out.EnabledWhenKey, out.EnabledWhenValue = w.Key, w.Equals
+	}
+	return out
+}
+
+// companionsPB is every companion of the manifest, with whether the config
+// turns it on and the paths known for it. Their states are not set.
+func companionsPB(manifest *wcat.ClientManifest, configJSON string, devices map[string]map[string]string) []*clientsapi.InstalledCompanion {
+	// A config that cannot be read turns none on.
+	enabled, _ := manifest.EnabledCompanions(configJSON)
+	var out []*clientsapi.InstalledCompanion
+	for _, comp := range manifest.Companions {
+		item := &clientsapi.InstalledCompanion{
+			Companion: companionPB(comp),
+			Enabled:   slices.ContainsFunc(enabled, func(e wcat.Companion) bool { return e.ID == comp.ID }),
+		}
+		for _, d := range comp.Permissions.Devices {
+			item.DevicePaths = append(item.DevicePaths, devices[comp.ID][d.Kind])
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 // versionCompat reports whether this core serves the version's core_api.
 func versionCompat(v *wcat.ClientVersion) (bool, string) {
 	constraint, err := wcat.ParseConstraint(v.Manifest.CoreAPI)
@@ -222,6 +255,10 @@ func (s *Service) GetCatalogue(ctx context.Context, req *clientsapi.GetCatalogue
 		for j := range entry.Versions {
 			v := &entry.Versions[j]
 			ok, reason := versionCompat(v)
+			var companions []*clientsapi.Companion
+			for _, comp := range v.Manifest.Companions {
+				companions = append(companions, companionPB(comp))
+			}
 			out.Versions = append(out.Versions, &clientsapi.CatalogueVersion{
 				Version:            v.Version,
 				Image:              v.Image,
@@ -232,6 +269,7 @@ func (s *Service) GetCatalogue(ctx context.Context, req *clientsapi.GetCatalogue
 				Revoked:            idx.IsRevoked(v.Image),
 				Permissions:        permissionsPB(v.Manifest.Permissions),
 				ConfigSchemaJson:   string(v.Manifest.Config),
+				Companions:         companions,
 			})
 		}
 		resp.Clients = append(resp.Clients, out)
@@ -341,7 +379,11 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 	if err != nil {
 		return nil, fail(ctx, err)
 	}
-	if err := m.checkCompanions(id, &version.Manifest, configJSON, nil); err != nil {
+	companionDevices, err := mergeCompanionDevices(&version.Manifest, nil, req.GetCompanionDevices())
+	if err != nil {
+		return nil, fail(ctx, err)
+	}
+	if err := m.checkCompanions(id, &version.Manifest, configJSON, companionDevices); err != nil {
 		return nil, fail(ctx, err)
 	}
 
@@ -357,6 +399,7 @@ func (s *Service) Install(ctx context.Context, req *clientsapi.InstallRequest) (
 		Layers:            append([]wcat.ImageLayer(nil), version.Layers["linux/"+info.Arch]...),
 		ConfigJSON:        configJSON,
 		DevicePaths:       devices,
+		CompanionDevices:  companionDevices,
 		DesiredRunning:    true,
 		InstalledAt:       now,
 		UpdatedAt:         now,
@@ -444,13 +487,24 @@ func (s *Service) ConfigureClient(ctx context.Context, req *clientsapi.Configure
 	if err != nil {
 		return nil, fail(ctx, err)
 	}
-	if err := m.checkCompanions(id, &c.Manifest, configJSON, c.CompanionDevices); err != nil {
+	companionDevices, err := mergeCompanionDevices(&c.Manifest, c.CompanionDevices, req.GetCompanionDevices())
+	if err != nil {
 		return nil, fail(ctx, err)
+	}
+	if err := m.checkCompanions(id, &c.Manifest, configJSON, companionDevices); err != nil {
+		return nil, fail(ctx, err)
+	}
+	// After the checks, so a bad request is not reported as needing consent.
+	if !req.GetAcceptPermissions() {
+		if growth := wcat.PermissionGrowth(onlyEnabled(c.Manifest, c.ConfigJSON), onlyEnabled(c.Manifest, configJSON)); len(growth) > 0 {
+			return nil, status.Errorf(codes.FailedPrecondition, "the new settings need approval (set accept_permissions): %s", strings.Join(growth, "; "))
+		}
 	}
 
 	updated, err := m.update(id, func(c *InstalledState) {
 		c.ConfigJSON = configJSON
 		c.DevicePaths = devices
+		c.CompanionDevices = companionDevices
 	})
 	if err != nil {
 		return nil, fail(ctx, err)
@@ -630,9 +684,22 @@ func (m *Manager) listInstalled(ctx context.Context) []*clientsapi.InstalledClie
 	return out
 }
 
-// view is the client as reported over the API, with its live container.
+// view is the client as reported over the API, with its live containers.
 func (m *Manager) view(ctx context.Context, c *InstalledState) *clientsapi.InstalledClient {
-	state := m.containerState(ctx, c.ClientID)
+	// The status is read before the containers are listed, so a pull that
+	// ends in between does not show as a missing container.
+	st := m.statusOf(c.ClientID)
+	found := m.engineContainers(ctx, c.ClientID)
+	state := m.containerState(ctx, found, waiter{client: c.ClientID}, st.pulling, st.err)
+	companions := companionsPB(&c.Manifest, c.ConfigJSON, c.CompanionDevices)
+	for _, comp := range companions {
+		if !comp.Enabled {
+			continue
+		}
+		id := comp.Companion.Id
+		cs := st.companions[id]
+		comp.State = m.containerState(ctx, found, waiter{c.ClientID, id}, cs.pulling, cs.err)
+	}
 	return &clientsapi.InstalledClient{
 		ClientId:          c.ClientID,
 		WoodhouseClientId: c.WoodhouseClientID,
@@ -648,30 +715,49 @@ func (m *Manager) view(ctx context.Context, c *InstalledState) *clientsapi.Insta
 		UpdatedAtMs:       c.UpdatedAt.UnixMilli(),
 		State:             state,
 		Update:            m.updateView(c, state),
+		Companions:        companions,
 	}
 }
 
-func (m *Manager) containerState(ctx context.Context, id string) *clientsapi.ContainerState {
-	st := m.statusOf(id)
-	out := &clientsapi.ContainerState{Error: st.message()}
-	if st.pulling {
+// engineContainers is what the engine has for a client, listed once for a
+// view of the client and its companions.
+type engineContainers struct {
+	eng    engine.Engine
+	engErr string // Why there is no engine.
+	list   []engine.ContainerSummary
+	err    error
+}
+
+func (m *Manager) engineContainers(ctx context.Context, clientID string) engineContainers {
+	eng, _, msg := m.engine()
+	out := engineContainers{eng: eng, engErr: msg}
+	if eng != nil {
+		out.list, out.err = m.clientContainers(ctx, eng, clientID)
+	}
+	return out
+}
+
+// containerState is the state of the client's container, or of a
+// companion's. pulling and problem are what is known of it in memory.
+func (m *Manager) containerState(ctx context.Context, found engineContainers, w waiter, pulling bool, problem string) *clientsapi.ContainerState {
+	out := &clientsapi.ContainerState{Error: problem}
+	if pulling {
 		out.Status = clientsapi.ContainerStatus_CONTAINER_STATUS_PULLING
-		out.Pull = m.pullProgress(id)
+		out.Pull = m.pullProgress(w)
 		return out
 	}
-	eng, _, msg := m.engine()
-	if eng == nil {
+	if found.eng == nil {
 		out.Status = clientsapi.ContainerStatus_CONTAINER_STATUS_MISSING
 		if out.Error == "" {
-			out.Error = "no container engine available: " + msg
+			out.Error = "no container engine available: " + found.engErr
 		}
 		return out
 	}
-	list, err := m.clientContainers(ctx, eng, id)
-	list = withoutTemp(containersOf(list, ""))
+	list := withoutTemp(containersOf(found.list, w.companion))
+	err := found.err
 	if err == nil && len(list) > 0 {
 		var info engine.ContainerInfo
-		if info, err = eng.InspectContainer(ctx, list[0].ID); err == nil {
+		if info, err = found.eng.InspectContainer(ctx, list[0].ID); err == nil {
 			out.Status = mapStatus(info.Status)
 			out.ContainerId = info.ID
 			out.StartedAtMs = info.StartedAtMs
@@ -711,8 +797,13 @@ func (s *Service) StreamLogs(req *clientsapi.StreamLogsRequest, stream clientsap
 	ctx := stream.Context()
 	m := s.m
 	id := req.GetClientId()
-	if m.installed(id) == nil {
+	c := m.installed(id)
+	if c == nil {
 		return notInstalled(id)
+	}
+	companion := req.GetCompanionId()
+	if companion != "" && manifestCompanion(&c.Manifest, companion) == nil {
+		return status.Errorf(codes.NotFound, "client %q has no companion %q", id, companion)
 	}
 	eng, _, err := m.requireEngine(ctx)
 	if err != nil {
@@ -722,9 +813,15 @@ func (s *Service) StreamLogs(req *clientsapi.StreamLogsRequest, stream clientsap
 	if err != nil {
 		return fail(ctx, err)
 	}
-	list = withoutTemp(containersOf(list, ""))
+	list = withoutTemp(containersOf(list, companion))
 	if len(list) == 0 {
-		return status.Errorf(codes.FailedPrecondition, "client %q has no container yet", id)
+		switch {
+		case companion == "":
+			return status.Errorf(codes.FailedPrecondition, "client %q has no container yet", id)
+		case enabledCompanion(c, companion) == nil:
+			return status.Errorf(codes.FailedPrecondition, "companion %q of client %q has no container: the settings turn it off", companion, id)
+		}
+		return status.Errorf(codes.FailedPrecondition, "companion %q of client %q has no container yet", companion, id)
 	}
 	tail := int(req.GetTail())
 	if tail <= 0 {
