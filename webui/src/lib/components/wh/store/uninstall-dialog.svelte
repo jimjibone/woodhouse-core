@@ -30,17 +30,21 @@
 	const label = $derived(client.name || client.clientId);
 
 	const run = async (data: DataOnUninstall) => {
+		// The client can leave the installed list before the call returns, which
+		// unmounts this dialog and leaves the client prop undefined.
+		const name = label;
+		const done = onUninstalled;
 		busy = true;
 		error = '';
 		try {
 			await InstallServiceClient.uninstall({ clientId: client.clientId, data });
 			toast.success(
 				data === DataOnUninstall.DELETE
-					? `${label} uninstalled and its data deleted`
-					: `${label} uninstalled, data kept`
+					? `${name} uninstalled and its data deleted`
+					: `${name} uninstalled, data kept`
 			);
 			open = false;
-			onUninstalled();
+			done();
 		} catch (err) {
 			error = errorMessage(err);
 		} finally {
